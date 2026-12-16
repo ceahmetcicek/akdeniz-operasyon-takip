@@ -1,0 +1,129 @@
+[project]
+name = "akdeniz-operasyon-takip"
+version = "13.0.0"
+description = "NOC masaüstü aracı: elektrik kesintisi ↔ saha eşleştirme, canlı alarm, RTN topolojisi, OMC raporu, Telegram sesli not"
+readme = "README.md"
+requires-python = ">=3.11"
+# Çalışma zamanı bağımlılıkları (kodda gerçekten import edilenler).
+# - pythoncom/win32com, pywin32 paketiyle gelir (ayrı "pythoncom" paketi yoktur).
+# - torch ve numpy kasıtlı olarak yok: faster-whisper CTranslate2 kullanır, torch gerektirmez;
+#   numpy zaten bağımlılık olarak gelir. (Eski listedeki torch kurulumu yüzlerce MB ekliyordu.)
+dependencies = [
+    "pandas>=2.2",
+    "openpyxl>=3.1",
+    "requests>=2.31",
+    "urllib3>=2.2",
+    "plyer>=2.1",
+    "pywebview>=5.0",
+    "pywin32>=306",
+    "faster-whisper>=1.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-cov>=5.0",
+    "pytest-mock>=3.14",
+    "mypy>=1.10",
+    "ruff>=0.5",
+    "types-requests>=2.31",
+    "types-urllib3>=2.2",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "T20", # flake8-print (print statements)
+]
+ignore = [
+    "E501",
+    "B008",
+]
+[tool.ruff.format]
+args = ["--line-length", "120"]
+
+[tool.ruff.lint.flake8-bugbear]
+max-line-length = 120
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = false
+namespace_packages = true
+explicit_package_bases = true
+show_error_codes = true
+pretty = true
+
+# Third-party libs without stubs
+[[tool.mypy.overrides]]
+module = [
+    "webview",
+    "plyer",
+    "win32com",
+    "win32com.*",
+    "pythoncom",
+    "faster_whisper",
+    "faster_whisper.*",
+    "torch",
+    "torch.*",
+    "whisper",
+    "whisper.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short --strict-markers"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks tests as integration tests",
+    "unit: marks tests as unit tests",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["."]
+omit = [
+    "test_*.py",
+    "*_test.py",
+    "conftest.py",
+    "*/models/*",
+    "*/__pycache__/*",
+]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+show_missing = true
+skip_covered = true
+precision = 2

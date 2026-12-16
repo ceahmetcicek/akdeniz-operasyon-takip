@@ -1,0 +1,2504 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Akdeniz Operasyon Takip</title>
+  <!-- Inter yerelden: açılışta internete çıkılmaz, ilk boyama dış istek beklemez -->
+  <link rel="stylesheet" href="./vendor/inter/inter.css" />
+  <link rel="stylesheet" href="./src/style.css" />
+  <!-- 🎨 Görünüm tercihleri ilk boyamadan önce uygulanır (renk yanıp sönmesin).
+       ui_prefs.js açılışta Python tarafından yazılır (pywebview gizli modunda localStorage boş). -->
+  <script src="ui_prefs.js"></script>
+  <script src="src/theme.js"></script>
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <style>
+    .refresh-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: rgba(16, 185, 129, 0.08);
+      color: #10b981;
+      border: 1px solid rgba(16, 185, 129, 0.2);
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      margin-left: 0.8rem;
+    }
+    .pulse-dot {
+      width: 6px; height: 6px;
+      background-color: #10b981;
+      border-radius: 50%;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .drop-zone {
+      border: 2px dashed rgba(255,255,255,0.15);
+      border-radius: 12px; padding: 0.9rem;
+      text-align: center; color: var(--text-secondary);
+      cursor: pointer; transition: all 0.25s; margin-top: 0.6rem;
+    }
+    .drop-zone:hover { border-color: var(--primary); background: rgba(59, 130, 246, 0.05); }
+    .drop-zone.drag-over { border-color: var(--success); background: rgba(16, 185, 129, 0.08); color: var(--success); }
+    .drop-zone-icon { font-size: 1.4rem; margin-bottom: 0.25rem; }
+    /* Saha listesi: seçimden sonra küçük bir bara iner */
+    .excel-loader-collapsed { display: none; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+    .excel-loader.collapsed { padding: 0.55rem 1rem; }
+    .excel-loader.collapsed .loader-header,
+    .excel-loader.collapsed .excel-loader-body { display: none; }
+    .excel-loader.collapsed .excel-loader-collapsed { display: flex; }
+    .excel-loader-name {
+      font-size: 0.85rem; font-weight: 600; color: var(--text-primary);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55vw;
+    }
+    /* Sütun sürükleme */
+    #results-table th[draggable="true"] { cursor: grab; }
+    #results-table th.col-dragging { opacity: 0.4; }
+    .drop-zone-text { font-size: 0.9rem; }
+    .drop-zone-hint { font-size: 0.75rem; margin-top: 0.3rem; opacity: 0.7; }
+
+    /* Category Tabs */
+    .category-tabs {
+      display: flex; gap: 0; margin-bottom: 1.25rem;
+      border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,0.2);
+      flex-wrap: wrap;
+    }
+    .category-tab {
+      flex: 1 1 auto; padding: 0.75rem 1.2rem;
+      min-width: 0; white-space: nowrap;
+      font-size: 0.9rem; font-weight: 600;
+      text-align: center; cursor: pointer;
+      color: var(--text-secondary);
+      border: none; background: transparent;
+      font-family: 'Inter', sans-serif;
+      transition: all 0.25s;
+      position: relative;
+    }
+    .category-tab:hover { color: var(--text-primary); background: rgba(255,255,255,0.04); }
+    .category-tab.active-planli {
+      background: rgba(59, 130, 246, 0.12);
+      color: #60a5fa;
+      box-shadow: inset 0 -2px 0 #3b82f6;
+    }
+    .category-tab.active-ariza {
+      background: rgba(239, 68, 68, 0.12);
+      color: #f87171;
+      box-shadow: inset 0 -2px 0 #ef4444;
+    }
+    .category-tab.active-tedas {
+      background: rgba(59, 130, 246, 0.12);
+      color: #60a5fa;
+      box-shadow: inset 0 -2px 0 #3b82f6;
+    }
+    .badge-tedas { background: rgba(59,130,246,0.2); color: #60a5fa; }
+    .tedas-subtabs {
+      display: flex; gap: 0.35rem; flex-wrap: wrap;
+      margin: -0.85rem 0 1rem;
+    }
+    .tedas-subtab {
+      appearance: none; border: 1px solid var(--border);
+      background: rgba(30,41,59,0.5); color: var(--text-secondary);
+      font: inherit; font-size: 0.8rem; font-weight: 600;
+      padding: 0.38rem 0.9rem; border-radius: 8px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tedas-subtab:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+    .tedas-subtab.active-planli { color:#60a5fa; background:rgba(59,130,246,0.14); border-color:rgba(59,130,246,0.4); }
+    .tedas-subtab.active-ariza { color:#f87171; background:rgba(239,68,68,0.14); border-color:rgba(239,68,68,0.4); }
+    .category-badge {
+      display: inline-block;
+      padding: 1px 7px; border-radius: 10px;
+      font-size: 0.7rem; font-weight: 700;
+      margin-left: 6px; vertical-align: middle;
+    }
+    .badge-planli { background: rgba(59,130,246,0.2); color: #60a5fa; }
+    .badge-ariza { background: rgba(239,68,68,0.2); color: #f87171; }
+    .badge-ariza.has-items { background: #ef4444; color: white; animation: pulse-badge 1.5s infinite; }
+    @keyframes pulse-badge {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+
+    /* Stat card for active outages */
+    .stat-card.danger .stat-value { color: var(--danger); }
+
+    /* Row highlight for ariza type */
+    tr.row-ariza { background: rgba(239, 68, 68, 0.04); }
+    tr.row-ariza:hover { background: rgba(239, 68, 68, 0.08); }
+    .ariza-badge {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      padding: 2px 7px; border-radius: 4px;
+      font-size: 0.72rem; font-weight: 600;
+      border: 1px solid rgba(239, 68, 68, 0.2);
+    }
+    .tip-badge {
+      padding: 3px 10px; border-radius: 5px;
+      font-size: 0.75rem; font-weight: 600;
+      white-space: nowrap;
+    }
+    .tip-planli {
+      background: rgba(59, 130, 246, 0.12); color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.25);
+    }
+    .tip-ariza {
+      background: rgba(239, 68, 68, 0.15); color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.25);
+    }
+    .tip-ok {
+      background: rgba(16, 185, 129, 0.12); color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+    /* Master search */
+    .master-search-section {
+      margin-bottom: 1rem;
+    }
+    .master-search-box {
+      width: 100%; padding: 0.75rem 1.1rem;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; color: var(--text-primary);
+      font-family: 'Inter', sans-serif; font-size: 0.95rem;
+      transition: all 0.25s;
+    }
+    .master-search-box:focus {
+      outline: none; border-color: #a78bfa;
+      box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.15);
+      background: rgba(0, 0, 0, 0.45);
+    }
+    .master-search-box::placeholder { color: var(--text-secondary); opacity: 0.7; }
+    .master-search-hint {
+      font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.3rem; opacity: 0.7;
+    }
+    .category-tab.active-all {
+      background: rgba(167, 139, 250, 0.12);
+      color: #c4b5fd;
+      box-shadow: inset 0 -2px 0 #a78bfa;
+    }
+    .category-tab.active-takip {
+      background: rgba(245, 158, 11, 0.12);
+      color: #fbbf24;
+      box-shadow: inset 0 -2px 0 #f59e0b;
+    }
+    .category-tab.active-sahalar {
+      background: rgba(16, 185, 129, 0.12);
+      color: #34d399;
+      box-shadow: inset 0 -2px 0 #10b981;
+    }
+    .category-tab.active-jenerator {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      box-shadow: inset 0 -2px 0 #f59e0b;
+    }
+    .category-tab.active-vdi {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      box-shadow: inset 0 -2px 0 #38bdf8;
+    }
+    .vdi-preview-box {
+      background: #000; border: 1px solid rgba(56,189,248,0.25);
+      border-radius: 8px; overflow: hidden; margin: 0.6rem auto 0;
+      max-width: 1200px; display: none;
+    }
+    .vdi-preview-box img { display: block; width: 100%; height: auto; }
+    .vdi-pill {
+      font-size: 0.72rem; padding: 0.15rem 0.5rem; border-radius: 10px;
+      background: rgba(56,189,248,0.15); border: 1px solid rgba(56,189,248,0.35);
+      color: #7dd3fc; white-space: nowrap;
+    }
+    .badge-takip { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .badge-sahalar { background: rgba(16,185,129,0.2); color: #34d399; }
+    .badge-jenerator { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .badge-jenerator.has-items { background: #f59e0b; color: #111; font-weight: 700; animation: pulse-badge 1.8s infinite; }
+    /* Pin button */
+    .pin-btn {
+      cursor: pointer; font-size: 1rem; background: none; border: none;
+      padding: 0 4px; transition: all 0.2s; opacity: 0.35; line-height: 1;
+    }
+    .pin-btn:hover { opacity: 1; transform: scale(1.25); }
+    .pin-btn.pinned { opacity: 1; }
+    .td-saha-wrap { display: flex; align-items: center; gap: 4px; }
+
+    /* Modal styles */
+    .modal-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 1000;
+    }
+    .modal-content {
+      background: #1e1e24; border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px; width: 90%; max-width: 500px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .modal-header {
+      padding: 1rem 1.25rem; background: rgba(255,255,255,0.02);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-header h3 { margin: 0; font-size: 1.1rem; color: #fbbf24; }
+    .close-btn {
+      background: none; border: none; color: var(--text-secondary);
+      font-size: 1.5rem; cursor: pointer; line-height: 1; transition: color 0.2s;
+    }
+    .close-btn:hover { color: #f87171; }
+    .modal-body { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+    .modal-hint { font-size: 0.8rem; color: var(--text-secondary); margin: 0; }
+    #bulk-pin-input {
+      width: 100%; background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; color: var(--text-primary);
+      font-family: 'Courier New', Courier, monospace; font-size: 0.85rem;
+      padding: 0.75rem; resize: vertical; outline: none; transition: border-color 0.25s;
+    }
+    #bulk-pin-input:focus { border-color: #fbbf24; }
+    .modal-footer {
+      padding: 0.85rem 1.25rem; background: rgba(0,0,0,0.2);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex; justify-content: flex-end; gap: 0.5rem;
+    }
+    .bulk-status-msg { font-size: 0.8rem; font-weight: 500; }
+    .bulk-status-msg.success { color: #34d399; }
+    .bulk-status-msg.error { color: #f87171; }
+
+    /* Extra Excel data columns */
+    .td-extra {
+      font-size: 0.78rem; color: var(--text-secondary);
+      max-width: 180px; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .td-extra:hover { color: var(--text-primary); }
+
+    /* Order buttons in Takip rows */
+    .order-btn {
+      cursor: pointer; font-size: 0.7rem; background: none;
+      border: none; color: var(--text-secondary);
+      padding: 1px 3px; transition: all 0.2s; line-height: 1;
+      opacity: 0.4;
+    }
+    .order-btn:hover { opacity: 1; color: #fbbf24; transform: scale(1.3); }
+    .order-btns { display: flex; flex-direction: column; gap: 1px; margin-right: 2px; }
+
+    /* Note button & indicator */
+    .note-btn {
+      cursor: pointer; font-size: 0.85rem; background: none;
+      border: none; padding: 0 3px; opacity: 0.35;
+      transition: all 0.2s; line-height: 1;
+    }
+    .note-btn:hover { opacity: 1; transform: scale(1.2); }
+    .note-btn.has-note { opacity: 1; }
+    .note-flag {
+      font-size: 0.72rem; font-weight: 600; margin-left: 4px;
+      background: rgba(167,139,250,0.15); color: #c4b5fd;
+      border: 1px solid rgba(167,139,250,0.25);
+      border-radius: 4px; padding: 1px 5px; white-space: nowrap;
+    }
+
+    /* Note modal textarea */
+    #note-modal-input {
+      width: 100%; background: rgba(0,0,0,0.3);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; color: var(--text-primary);
+      font-family: 'Inter', sans-serif; font-size: 0.88rem;
+      padding: 0.65rem; resize: vertical; outline: none;
+      transition: border-color 0.25s; min-height: 80px;
+    }
+    #note-modal-input:focus { border-color: #c4b5fd; }
+    .flag-picker { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.3rem; }
+    .flag-picker button {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 6px; padding: 4px 8px; cursor: pointer;
+      font-size: 1rem; transition: all 0.2s;
+    }
+    .flag-picker button:hover, .flag-picker button.selected {
+      background: rgba(167,139,250,0.15); border-color: #a78bfa;
+    }
+
+    /* Station Location Card in Drawer */
+    .drawer-location-card {
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.85));
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+      position: relative;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+    .location-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.65rem;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .location-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #60a5fa;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .location-coord-text {
+      font-family: 'Courier New', monospace;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #f1f5f9;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 0.2rem 0.55rem;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .location-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .btn-location {
+      flex: 1;
+      min-width: 140px;
+      padding: 0.48rem 0.85rem;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      transition: all 0.2s ease;
+      border: none;
+    }
+    .btn-copy-link {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .btn-copy-link:hover {
+      background: #1d4ed8;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.35);
+    }
+    .btn-copy-link:active {
+      transform: translateY(0);
+    }
+    .btn-open-map {
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .btn-open-map:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+    .btn-arvento {
+      background: rgba(245, 158, 11, 0.12);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+    .btn-arvento:hover {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fef08a;
+      transform: translateY(-1px);
+    }
+    .location-copy-toast {
+      margin-top: 0.5rem;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #34d399;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      text-align: center;
+      animation: fadeIn 0.2s ease;
+    }
+
+    #results-table {
+      width: 100%;
+      min-width: 100%;
+      table-layout: fixed;
+    }
+    #results-table.is-resizing {
+      user-select: none !important;
+    }
+    #results-table.is-resizing tbody tr {
+      pointer-events: none !important;
+      transition: none !important;
+    }
+    .resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 10px;
+      cursor: col-resize;
+      user-select: none;
+      height: 100%;
+      z-index: 10;
+      pointer-events: auto !important;
+    }
+    .resizer:hover, th.resizing .resizer {
+      background: var(--primary);
+    }
+
+    /* Font Size Adjuster */
+    :root {
+      --table-font-size: 0.78rem;
+    }
+    #results-table th, #results-table td {
+      font-size: var(--table-font-size) !important;
+    }
+    .font-size-adjuster {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      padding: 0.2rem 0.5rem;
+    }
+    .font-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #e2e8f0;
+      border-radius: 4px;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1;
+      transition: all 0.15s ease;
+    }
+    .font-btn:hover {
+      background: rgba(59, 130, 246, 0.25);
+      border-color: #3b82f6;
+      color: #60a5fa;
+    }
+    .font-btn.reset {
+      color: #94a3b8;
+      font-size: 0.7rem;
+    }
+
+    /* Station Detail Drawer */
+    .drawer-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55); backdrop-filter: blur(3px);
+      z-index: 400; opacity: 0; pointer-events: none;
+      transition: opacity 0.25s;
+    }
+    .drawer-overlay.open { opacity: 1; pointer-events: auto; }
+    .station-drawer {
+      position: fixed; top: 0; right: 0; height: 100%;
+      width: 720px; max-width: 95vw;
+      background: #13131a;
+      border-left: 1px solid rgba(255,255,255,0.12);
+      z-index: 401;
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex; flex-direction: column;
+      box-shadow: -8px 0 36px rgba(0,0,0,0.6);
+    }
+    .station-drawer.open { transform: translateX(0); }
+    .drawer-header {
+      padding: 1.1rem 1.4rem 1rem;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.03);
+      display: flex; align-items: center; gap: 0.85rem;
+      flex-shrink: 0;
+    }
+    .drawer-saha-title {
+      flex: 1; font-size: 1.05rem; font-weight: 700;
+      color: #fff; word-break: break-all; line-height: 1.4;
+    }
+    .drawer-close-btn {
+      background: none; border: none; color: var(--text-secondary);
+      font-size: 1.5rem; cursor: pointer; line-height: 1;
+      transition: color 0.2s; flex-shrink: 0; padding: 0; margin-top: -2px;
+    }
+    .drawer-close-btn:hover { color: #f87171; }
+    .drawer-body {
+      flex: 1; overflow-y: auto; padding: 1.2rem 1.4rem 1.8rem;
+      display: flex; flex-direction: column; gap: 1.2rem;
+    }
+    .drawer-form-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem;
+    }
+    .drawer-field-item { display: flex; flex-direction: column; gap: 0.32rem; }
+    .drawer-field-item.full-width { grid-column: 1 / -1; }
+    .drawer-field-label {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+      color: #94a3b8; letter-spacing: 0.05em;
+    }
+    .drawer-input {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; color: #fff; font-size: 0.88rem;
+      padding: 0.48rem 0.75rem; outline: none; transition: border-color 0.2s, background-color 0.2s;
+      width: 100%; font-family: inherit;
+    }
+    .drawer-input:focus { border-color: #3b82f6; background: rgba(255,255,255,0.08); }
+    .drawer-input.modified { border-color: #fbbf24 !important; background: rgba(245,158,11,0.08) !important; }
+    .drawer-textarea { min-height: 75px; resize: vertical; line-height: 1.4; }
+    
+    /* Outage section */
+    .drawer-outage-box {
+      border-radius: 8px; padding: 0.75rem 1rem;
+      font-size: 0.84rem;
+    }
+    .drawer-outage-box.planli {
+      background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25);
+    }
+    .drawer-outage-box.ariza {
+      background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25);
+      animation: pulse-border 2s infinite;
+    }
+    .drawer-outage-box.ok {
+      background: rgba(16,185,129,0.07); border: 1px solid rgba(16,185,129,0.2);
+    }
+    @keyframes pulse-border {
+      0%, 100% { border-color: rgba(239,68,68,0.2); }
+      50% { border-color: rgba(239,68,68,0.6); }
+    }
+    .drawer-outage-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem 0.85rem;
+      margin-top: 0.4rem;
+    }
+    .drawer-outage-label { opacity: 0.6; font-size: 0.75rem; }
+
+    .drawer-action-footer {
+      padding: 0.85rem 1.4rem; background: rgba(0,0,0,0.35);
+      border-top: 1px solid rgba(255,255,255,0.08);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0; gap: 0.75rem;
+    }
+    /* Clickable saha name */
+    .saha-name-btn {
+      background: none; border: none; color: var(--text-primary);
+      cursor: pointer; font-family: inherit; font-size: inherit;
+      font-weight: 500; padding: 0; text-align: left;
+      transition: color 0.15s; text-decoration: none;
+    }
+    .saha-name-btn:hover { color: #a78bfa; text-decoration: underline; }
+
+    /* ===== OMC REPORT STYLES ===== */
+    .omc-top-bar {
+      display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09);
+      padding: 0.35rem 0.75rem; border-radius: 10px;
+    }
+    .omc-top-item {
+      display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem;
+    }
+    .omc-top-label { color: #94a3b8; font-weight: 600; white-space: nowrap; }
+    .omc-file-name {
+      color: #38bdf8; font-weight: 600; cursor: pointer; max-width: 170px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      text-decoration: underline dotted;
+    }
+    .omc-file-name:hover { color: #7dd3fc; }
+    .omc-btn-browse {
+      background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #38bdf8; border-radius: 6px; padding: 0.15rem 0.4rem; font-size: 0.75rem;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .omc-btn-browse:hover { background: rgba(56, 189, 248, 0.28); }
+    .omc-guard-input {
+      background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #fbbf24; border-radius: 6px; padding: 0.2rem 0.5rem; font-size: 0.78rem;
+      font-weight: 600; width: 140px; outline: none; transition: border-color 0.15s ease;
+    }
+    .omc-guard-input:focus { border-color: #fbbf24; box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.2); }
+
+    /* Drawer OMC Card */
+    .drawer-omc-card {
+      margin-top: 1rem; margin-bottom: 0.5rem;
+      background: rgba(16, 185, 129, 0.04); border: 1px solid rgba(16, 185, 129, 0.18);
+      border-radius: 10px; padding: 0.85rem 1rem;
+    }
+    .omc-card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 0.6rem; margin-bottom: 0.75rem;
+    }
+    .omc-card-title {
+      font-size: 0.84rem; font-weight: 700; color: #34d399;
+      display: flex; align-items: center; gap: 0.4rem;
+    }
+    .btn-omc-enter {
+      background: linear-gradient(135deg, #059669, #10b981); color: #fff;
+      border: none; border-radius: 7px; padding: 0.35rem 0.85rem;
+      font-size: 0.78rem; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; gap: 0.35rem; transition: transform 0.1s, filter 0.15s;
+    }
+    .btn-omc-enter:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-omc-enter:active { transform: translateY(0); }
+
+    .btn-omc-cikis {
+      background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff;
+      border: none; border-radius: 7px; padding: 0.35rem 0.85rem;
+      font-size: 0.78rem; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; gap: 0.35rem; transition: transform 0.1s, filter 0.15s;
+      white-space: nowrap;
+    }
+    .btn-omc-cikis:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-omc-cikis:active { transform: translateY(0); }
+
+    /* Settings Gear Button */
+    .btn-settings-gear {
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px; padding: 0.35rem 0.65rem; font-size: 1.05rem; cursor: pointer;
+      color: #e2e8f0; transition: all 0.2s ease; display: inline-flex; align-items: center;
+      justify-content: center; line-height: 1; user-select: none;
+    }
+    .btn-settings-gear:hover {
+      background: rgba(255, 255, 255, 0.14); transform: rotate(45deg); border-color: #38bdf8;
+    }
+    #btn-refresh-omc-top:hover {
+      transform: rotate(90deg) !important;
+      border-color: #fbbf24 !important;
+    }
+    @keyframes spin {
+      100% { transform: rotate(360deg); }
+    }
+
+    /* Settings Modal Styles */
+    .settings-group-title {
+      font-size: 0.8rem; font-weight: 700; color: #38bdf8; text-transform: uppercase;
+      letter-spacing: 0.05em; margin-bottom: 0.6rem; border-bottom: 1px solid rgba(255,255,255,0.08);
+      padding-bottom: 0.3rem;
+    }
+    .settings-col-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;
+    }
+    .settings-checkbox-item {
+      display: flex; align-items: center; gap: 0.5rem; background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08); padding: 0.45rem 0.65rem; border-radius: 6px;
+      cursor: pointer; transition: background 0.15s ease; user-select: none; font-size: 0.8rem;
+    }
+    .settings-checkbox-item:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(56,189,248,0.3); }
+    .settings-checkbox-item input[type="checkbox"] { cursor: pointer; accent-color: #38bdf8; width: 16px; height: 16px; }
+
+    .omc-history-subhead {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 0.75rem; font-weight: 600; color: #94a3b8; margin-bottom: 0.5rem;
+    }
+    .omc-count-badge {
+      background: rgba(16, 185, 129, 0.18); color: #34d399;
+      font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 10px;
+    }
+    .omc-history-list {
+      display: flex; flex-direction: column; gap: 0.5rem; max-height: 280px;
+      overflow-y: auto; padding-right: 2px;
+    }
+    .omc-history-card {
+      background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.78rem;
+    }
+    .omc-history-card:hover { border-color: rgba(16, 185, 129, 0.3); }
+    .omc-history-time { color: #38bdf8; font-weight: 600; font-size: 0.73rem; }
+    .omc-history-person { color: #f59e0b; font-weight: 600; }
+    .omc-history-action { color: #e2e8f0; margin-top: 0.25rem; font-size: 0.8rem; line-height: 1.35; }
+    .omc-history-guard { color: #94a3b8; font-size: 0.7rem; margin-top: 0.25rem; }
+    .omc-history-gen { color: #fbbf24; font-size: 0.7rem; margin-top: 0.25rem; }
+    .omc-empty-msg {
+      font-size: 0.76rem; color: #64748b; font-style: italic; padding: 0.4rem 0;
+    }
+
+    /* OMC Modal Grid & Inputs */
+    .omc-form-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem;
+    }
+    .omc-form-grid.three-col {
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+    .omc-form-group {
+      display: flex; flex-direction: column; gap: 0.25rem;
+    }
+    .omc-form-group label {
+      font-size: 0.74rem; font-weight: 600; color: #94a3b8; text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .omc-section-title {
+      font-size: 0.78rem; font-weight: 700; color: #38bdf8; text-transform: uppercase;
+      letter-spacing: 0.05em; margin-top: 1rem; margin-bottom: 0.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07); padding-bottom: 0.3rem;
+    }
+
+    /* Floating Toast Notification */
+    #floating-toast {
+      position: fixed; bottom: 25px; right: 25px; z-index: 99999;
+      background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px; padding: 0.65rem 1.1rem; font-size: 0.82rem; font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5); display: none; align-items: center; gap: 0.5rem;
+      transition: opacity 0.25s ease, transform 0.25s ease; opacity: 0; transform: translateY(10px);
+    }
+    #floating-toast.show {
+      display: flex; opacity: 1; transform: translateY(0);
+    }
+    #floating-toast.success {
+      border-left: 4px solid #10b981; background: #0f172a;
+    }
+    #floating-toast.error {
+      border-left: 4px solid #ef4444; background: #1e1b1b;
+    }
+    #floating-toast.info {
+      border-left: 4px solid #38bdf8; background: #0f172a;
+    }
+    .badge-rapor { background: #059669; }
+    .category-tab.active-rapor {
+      border-color: #10b981;
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.18);
+    }
+    .td-saha-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .saha-name-btn {
+      white-space: nowrap;
+    }
+    .col-saha {
+      white-space: nowrap;
+    }
+    .col-il, .col-ilce {
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+        <div>
+          <h1>⚡ Akdeniz Operasyon Takip</h1>
+          <p class="subtitle">Antalya · Burdur · Isparta · Konya · Karaman · Afyonkarahisar — Kesinti, alarm, saha ve ekip takibi</p>
+        </div>
+        <!-- Sağ küme: artan genişliği doldurur, içeriği SAĞA yaslar ve dar pencerede
+             kendi içinde sarar → sağ üst göstergesi hep sağ kenarda kalır (taşma yok) -->
+        <div style="display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:0.6rem; flex:1 1 auto; min-width:0;">
+          <!-- OMC Top Control Bar -->
+          <div class="omc-top-bar" id="omc-top-bar">
+            <div class="omc-top-item" title="OMC Rapor Excel Dosyası (Tıklayarak değiştirebilirsiniz)">
+              <span class="omc-top-label">📑 OMC Raporu:</span>
+              <span id="omc-file-display" class="omc-file-name" onclick="browseOmcReport()">Seçilmedi</span>
+              <button class="omc-btn-browse" onclick="browseOmcReport()" title="Farklı bir Excel dosyası seç">📂 Seç</button>
+            </div>
+            <div class="omc-top-item" title="Güncel Vardiya OMC Nöbetçisi (Seçtiğiniz isim hafızada kalır)">
+              <span class="omc-top-label">👤 Nöbetçi:</span>
+              <input type="text" id="omc-guard-input" class="omc-guard-input" list="omc-guard-datalist" placeholder="Nöbetçi..." onchange="onOmcGuardChange(this.value)" />
+              <datalist id="omc-guard-datalist"></datalist>
+            </div>
+          </div>
+          <!-- Fetch Outages Button in Header -->
+          <button id="btn-fetch-outages-header" class="btn primary" onclick="triggerFetchOutages()" style="background:linear-gradient(135deg,#f59e0b,#ea580c); font-size:0.82rem; padding:0.4rem 0.85rem; font-weight:700; border-radius:8px; box-shadow:0 2px 8px rgba(245,158,11,0.3); white-space:nowrap; display:inline-flex; align-items:center; gap:0.35rem;" title="Tüm AEDAŞ, MEDAŞ ve OEDAŞ kesintilerini internetten çek ve karşılaştır">⚡ Kesintileri Çek</button>
+          <!-- OMC Quick Refresh Button -->
+          <button id="btn-refresh-omc-top" class="btn-settings-gear" onclick="refreshJeneratorTab()" title="OMC Raporunu ve Jeneratörleri Yeniden Oku / Güncelle">
+            🔄
+          </button>
+          <!-- Settings Gear Button -->
+          <button id="btn-open-settings" class="btn-settings-gear" onclick="openSettingsModal()" title="Ayarlar (Tablo Sütunlarını Göster/Gizle)">
+            ⚙️
+          </button>
+          <!-- Canlı kaynak göstergesi (Chrome CDP · OSSFace · MML) — başlığın SAĞ ÜSTÜ
+               (satır atlasa da grubun en sağında kalır).
+               Tıkla: bağlıysa yeniden kontrol; değilse Chrome debug portuyla açılır ve
+               MML Command sekmesi hazırlanır → bağlantı gelince gösterge yeşile döner.
+               Altındaki satır bu oturumun geçmişini taşır: son bağlanma + kaç kez düştü
+               (tıkla: ayrıntılı döküm). -->
+          <div class="live-src-wrap">
+            <span id="live-src-badge" class="live-badge off" onclick="liveStatusClick()"
+                  title="Canlı kaynaklar kontrol ediliyor...">Canlı kaynak kontrol edilmedi</span>
+            <span id="live-src-hist" class="live-src-hist" onclick="liveHistoryClick()"
+                  title="Canlı kaynak geçmişi (kalıcı)">🕒 geçmiş bekleniyor…</span>
+            <span id="live-src-week" class="live-src-week" onclick="liveHistoryClick('week')"
+                  title="Haftalık güvenilirlik">📊 haftalık özet bekleniyor…</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ANA SİSTEM SEKMELERİ (M2000 · RTN · ATN) — kategori sekmelerinin ÜSTÜNDE, ayrı seviye -->
+    <nav class="master-tabs" id="master-tabs">
+      <button class="master-tab active" id="master-tab-m2000" onclick="selectMaster('m2000')" title="M2000 / iMaster: kesintiler, alarmlar, saha, MML, OMC raporu">📡 M2000</button>
+      <button class="master-tab" id="master-tab-harita" onclick="selectMaster('harita')" title="Sahaları koordinatlarına göre haritada gösterir; ⚡ Mains / 🚪 Kapı Açık / 🚨 Tüm Alarmlar kaynağını ve spesifik alarmı seçip o alarmı veren sahaları listede ve haritada görürsünüz (ekip araçları ekip adıyla)">🗺️ Harita</button>
+      <button class="master-tab" id="master-tab-rtn" onclick="selectMaster('rtn')" title="RTN iletim ağı (192.0.2.20) — bağlantı yakında">🛰️ RTN</button>
+      <button class="master-tab" id="master-tab-atn" onclick="selectMaster('atn')" title="ATN iletim ağı (192.0.2.30) — bağlantı yakında">🔗 ATN</button>
+    </nav>
+
+    <main id="master-m2000">
+      <!-- Excel & Fetch Section -->
+      <section class="card excel-loader" id="excel-loader-section">
+        <div id="excel-loader-collapsed" class="excel-loader-collapsed">
+          <span id="excel-loader-name" class="excel-loader-name">📁 Saha listesi</span>
+          <button class="btn secondary btn-sm" onclick="expandExcelLoader()" style="font-size:0.78rem;">📂 Değiştir</button>
+          <button class="btn secondary btn-sm" onclick="loadExcelList()" style="font-size:0.78rem;">🔄</button>
+          <span style="font-size:0.72rem; color:var(--text-secondary);">Saha listesi yüklendi.</span>
+        </div>
+        <div class="loader-header">
+          <div>
+            <h2>📁 Saha Listesi</h2>
+            <p>Excel (.xlsx/.xls) veya Google Earth (.kmz/.kml) dosyasını aşağıya sürükleyin, gözatın veya EXE klasörüne koyun.</p>
+          </div>
+          <div class="loader-actions" style="display:flex; gap:0.5rem; align-items:center;">
+            <button class="btn secondary" onclick="browseExcel()">📂 Dosya Seç</button>
+            <button class="btn secondary" id="refresh-btn" onclick="loadExcelList()">🔄 Yenile</button>
+            <button class="btn secondary" id="excel-loader-hide-btn" onclick="collapseExcelLoader()" title="Saha listesi bölümünü küçült" style="font-size:0.78rem;">▴ Küçült</button>
+          </div>
+        </div>
+        <div class="excel-loader-body">
+          <div id="excel-list" class="excel-file-list">
+            <div class="loading-spinner">Dosyalar taranıyor...</div>
+          </div>
+          <div id="drop-zone" class="drop-zone">
+            <div class="drop-zone-icon">📥</div>
+            <div class="drop-zone-text">Saha listesi dosyasını buraya sürükleyip bırakın</div>
+            <div class="drop-zone-hint">.xlsx · .xls · .kmz · .kml dosyaları kabul edilir</div>
+          </div>
+        </div>
+        <div id="loader-status" class="status-msg"></div>
+      </section>
+
+      <!-- Master Search -->
+      <section class="master-search-section" id="master-search-section" style="display:none;">
+        <input type="text" id="master-search" class="master-search-box" placeholder="🔍 Saha adı, mahalle veya ilçe ara — planlı ve arıza tüm sonuçlar gelir..." oninput="debounceMasterSearch()" />
+        <div class="master-search-hint">Planlı mı arıza mı bilmeden arayın — eşleşen her şeyi gösterir.</div>
+      </section>
+
+      <!-- Category Tabs -->
+      <section id="category-section" style="display:none;">
+        <div class="category-tabs">
+          <button class="category-tab active-tedas" id="tab-tedas" onclick="selectCategory('tedas')" title="TEDAŞ kesintileri — Planlı ve Arıza alt görünümleri">
+            ⚡ TEDAŞ <span class="category-badge badge-tedas" id="badge-tedas">0</span>
+          </button>
+          <button class="category-tab" id="tab-takip" onclick="selectCategory('takip')">
+            ⭐ Takip <span class="category-badge badge-takip" id="badge-takip">0</span>
+          </button>
+          <button class="category-tab" id="tab-sahalar" onclick="selectCategory('sahalar')">
+            📋 Tüm Sahalar <span class="category-badge badge-sahalar" id="badge-sahalar">0</span>
+          </button>
+          <button class="category-tab" id="tab-kapi" onclick="selectCategory('kapi')">
+            🚪 Kapı Açık <span class="category-badge badge-kapi" id="badge-kapi" style="background:#0284c7;">●</span>
+          </button>
+          <button class="category-tab" id="tab-ows" onclick="selectCategory('ows')">
+            ⚡ Mains <span class="category-badge badge-ows" id="badge-ows" style="background:#7c3aed;">●</span>
+          </button>
+          <button class="category-tab" id="tab-tumalarm" onclick="selectCategory('tumalarm')" title="Tarayıcıdaki tüm alarmları canlı çeker">
+            🚨 Tüm Alarmlar <span class="category-badge badge-tumalarm" id="badge-tumalarm" style="background:#dc2626;">●</span>
+          </button>
+          <button class="category-tab" id="tab-jenerator" onclick="selectCategory('jenerator')" title="OMC Raporunda çalışan (stoplanmamış) aktif jeneratörler">
+            ⚡ Jeneratörler <span class="category-badge badge-jenerator" id="badge-jenerator">0</span>
+          </button>
+          <button class="category-tab" id="tab-girisler" onclick="selectCategory('girisler')" title="Çıkışı (müdahalesi) girilmemiş, çalışması devam eden kayıtlar">
+            🚪 Girişler <span class="category-badge badge-girisler" id="badge-girisler">0</span>
+          </button>
+          <button class="category-tab" id="tab-mml" onclick="selectCategory('mml')" title="Sahaya MML komutu çalıştır (ör. DSP UPEU) — Chrome'daki MML Command sayfasını kullanır">
+            🛠️ MML <span class="category-badge badge-mml" id="badge-mml" style="background:#8b5cf6;">●</span>
+          </button>
+          <button class="category-tab" id="tab-saha" onclick="selectCategory('saha')" title="Main Topology'den sahanın canlı alarmları (clear = yeşil, aktif = kırmızı) ve hücre listesi">
+            🔍 Saha <span class="category-badge badge-saha" id="badge-saha" style="background:#14b8a6;">●</span>
+          </button>
+          <button class="category-tab" id="tab-vdi" onclick="selectCategory('vdi')" title="Citrix VDI penceresini arka planda kullan; canlı ekranı burada göster">
+            🖥️ VDI <span class="category-badge" id="badge-vdi" style="background:#38bdf8;">●</span>
+          </button>
+        </div>
+        <!-- ⚡ TEDAŞ alt görünümleri: ana TEDAŞ sekmesi Planlı/Arıza'yı tek yerde toplar -->
+        <div class="tedas-subtabs" id="tedas-subtabs">
+          <button class="tedas-subtab active-planli" id="tedas-sub-planli" onclick="selectCategory('planli')">
+            📅 Planlı <span class="category-badge badge-planli" id="badge-planli">0</span>
+          </button>
+          <button class="tedas-subtab" id="tedas-sub-ariza" onclick="selectCategory('ariza')">
+            🚨 Arıza <span class="category-badge badge-ariza" id="badge-ariza">0</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Mains Alarm connection bar -->
+      <section class="card" id="ows-section" style="display:none; padding:0.75rem 1rem;">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#c4b5fd; font-size:0.85rem; white-space:nowrap;">⚡ Mains Alarm</strong>
+          <div id="ows-conn-badge" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); color:#f87171; white-space:nowrap;">● Bekleniyor</div>
+
+          <button class="btn primary" onclick="owsLaunchChrome()" id="ows-launch-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#3b82f6,#7c3aed);">🚀 Chrome'u Aç & Bağlan</button>
+
+          <button class="btn secondary" onclick="openAlarmTabs()" id="open-tabs-btn"
+                  title="Mains · Kapı Açık · Tüm Alarmlar sekmelerinden açık olmayanları tek seferde açar"
+                  style="padding:0.35rem 0.75rem; font-size:0.8rem; white-space:nowrap;">📑 Alarm sekmelerini aç</button>
+
+          <input id="ows-url-input" type="text"
+                 style="flex:1; min-width:160px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);
+                 border-radius:6px; padding:0.3rem 0.6rem; color:var(--text-primary); font-size:0.8rem;"
+                 placeholder="https://192.0.2.10:31943/ossfacewebsite/..." />
+
+          <div style="width:1px; height:20px; background:rgba(255,255,255,0.12);"></div>
+
+          <button class="btn secondary" onclick="owsFetch()" id="ows-fetch-btn"
+                  style="padding:0.35rem 0.75rem; font-size:0.8rem; white-space:nowrap;">📡 Alarmları Çek</button>
+
+          <input id="ows-keyword-input" type="text" value="mains"
+                 style="width:90px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);
+                 border-radius:6px; padding:0.3rem 0.5rem; color:var(--text-primary); font-size:0.8rem;"
+                 placeholder="filtre..." />
+
+          <select id="ows-refresh-select" onchange="owsSetAutoRefresh()"
+                  style="background:#1e1e2e; border:1px solid rgba(255,255,255,0.15); color:var(--text-primary);
+                  border-radius:6px; padding:0.3rem 0.4rem; font-size:0.78rem;">
+            <option value="0">⏹ Oto. Kapat</option>
+            <option value="1" selected>⚡ 1 sn (Anlık)</option>
+            <option value="2">2 sn</option>
+            <option value="5">5 sn</option>
+            <option value="10">10 sn</option>
+            <option value="30">30 sn</option>
+            <option value="60">1 dk</option>
+          </select>
+
+          <button class="btn primary" onclick="owsVoltages()" id="ows-volt-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#059669,#10b981); color:#fff;"
+                  title="Mains alarmı alan TÜM sahalarda DSP UPEU çalıştırıp giriş gerilimini sahanın yanına yazar · tekrar basmak değerleri günceller">⚡ DSP UPEU Voltaj</button>
+          <span id="ows-volt-status" style="font-size:0.72rem; color:var(--text-secondary);"></span>
+
+          <span id="ows-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+          <span id="ows-last-refresh" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 <strong>Nasıl Çalışır?</strong> Chrome'u bu butonla açıp sisteme giriş yapın — alarmlar arka planda <u>tıklamasız, canlı</u> (varsayılan saniyede bir) otomatik çekilir ve Excel listenizdeki sahalarla eşleştirilir.
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.25rem;">
+          ⚡ <strong>DSP UPEU Voltaj:</strong> listedeki (mains alarmı alan) her saha için <code style="color:#6ee7b7;">DSP UPEU</code> çalıştırılır ve giriş gerilimi (ör. <code>Input Voltage(0.1V) = 541</code> → <strong>54,1 V</strong>) sahanın adının yanına yazılır. <strong>Tekrar tıklamak değerleri yeniden okur.</strong> Bulunamayan sahalar “Listede Yok” gibi işaretlenir. Chrome'da <strong>MML Command</strong> sayfası da açık olmalıdır.
+        </div>
+      </section>
+
+      <!-- Kapı Açık alarm bar -->
+      <section class="card" id="kapi-section" style="display:none; padding:0.75rem 1rem;">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#7dd3fc; font-size:0.85rem; white-space:nowrap;">🚪 Kapı Açık Alarmları</strong>
+          <div id="kapi-conn-badge" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); color:#f87171; white-space:nowrap;">● Bekleniyor</div>
+
+          <button class="btn primary" onclick="kapiFetch()"  id="kapi-fetch-btn"
+                  style="padding:0.35rem 0.75rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#0284c7,#0ea5e9);">🚪 Alarmları Çek</button>
+
+          <select id="kapi-refresh-select" onchange="kapiSetAutoRefresh()"
+                  style="background:#1e1e2e; border:1px solid rgba(255,255,255,0.15); color:var(--text-primary);
+                  border-radius:6px; padding:0.3rem 0.4rem; font-size:0.78rem;">
+            <option value="0">⏹ Oto. Kapat</option>
+            <option value="1" selected>⚡ 1 sn (Anlık)</option>
+            <option value="2">2 sn</option>
+            <option value="5">5 sn</option>
+            <option value="10">10 sn</option>
+            <option value="30">30 sn</option>
+            <option value="60">1 dk</option>
+          </select>
+
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.78rem; color:var(--text-secondary); white-space:nowrap;"
+                 title="Kapı kapanınca (alarm clear olunca) satır varsayılan olarak hemen listeden kalkar. İsteğe bağlı olarak bir süre daha listede tutabilirsiniz.">
+            🟢 Temizlenince
+            <select id="kapi-grace-select" onchange="kapiSetGraceMin()"
+                    style="background:#1e1e2e; border:1px solid rgba(255,255,255,0.15); color:var(--text-primary);
+                    border-radius:6px; padding:0.3rem 0.4rem; font-size:0.78rem;">
+              <option value="0" selected>hemen kaldır</option>
+              <option value="2">2 dk listede kalsın</option>
+              <option value="5">5 dk listede kalsın</option>
+              <option value="10">10 dk listede kalsın</option>
+              <option value="30">30 dk listede kalsın</option>
+            </select>
+          </label>
+
+          <span id="kapi-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+          <span id="kapi-last-refresh" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 <strong>Nasıl Çalışır?</strong> Chrome'da <code style="color:#7dd3fc;">fmAlarmView</code> sekmesi açık olmalıdır: <code style="color:#7dd3fc; font-size:0.68rem;">...index.html#Access/fmAlarmView</code> — canlı (saniyede bir) yenilenir.
+          <strong style="color:#6ee7b7;">Kapı kapanınca</strong> satır <strong>varsayılan olarak hemen listeden kalkar</strong> (5 dk sonra kalkma davranışı iptal edildi). İsterseniz yukarıdaki “🟢 Temizlenince” menüsünden bir süre daha (ör. 5 dk) “🟢 temizlendi” olarak listede tutabilirsiniz.
+        </div>
+      </section>
+
+      <!-- Tüm Alarmlar (kullanıcının tarayıcı sekmesinden canlı çekim) -->
+      <section class="card" id="tumalarm-section" style="display:none; padding:0.75rem 1rem;">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#fca5a5; font-size:0.85rem; white-space:nowrap;">🚨 Tüm Alarmlar (Canlı)</strong>
+          <div id="tumalarm-conn-badge" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); color:#f87171; white-space:nowrap;">● Bekleniyor</div>
+
+          <button class="btn primary" onclick="tumalarmLaunchChrome()" id="tumalarm-launch-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#dc2626,#f59e0b);">🚀 Chrome'u Aç & Bağlan</button>
+
+          <input id="tumalarm-url-input" type="text"
+                 style="flex:1; min-width:160px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);
+                 border-radius:6px; padding:0.3rem 0.6rem; color:var(--text-primary); font-size:0.8rem;"
+                 placeholder="Tüm alarmların göründüğü sekmenin adresi (https://192.0.2.10:31943/ossfacewebsite/...)" />
+
+          <div style="width:1px; height:20px; background:rgba(255,255,255,0.12);"></div>
+
+          <button class="btn secondary" onclick="tumalarmFetch()" id="tumalarm-fetch-btn"
+                  style="padding:0.35rem 0.75rem; font-size:0.8rem; white-space:nowrap;">📡 Alarmları Çek</button>
+
+          <select id="tumalarm-refresh-select" onchange="tumalarmSetAutoRefresh()"
+                  style="background:#1e1e2e; border:1px solid rgba(255,255,255,0.15); color:var(--text-primary);
+                  border-radius:6px; padding:0.3rem 0.4rem; font-size:0.78rem;">
+            <option value="0">⏹ Oto. Kapat</option>
+            <option value="1" selected>⚡ 1 sn (Anlık)</option>
+            <option value="2">2 sn</option>
+            <option value="5">5 sn</option>
+            <option value="10">10 sn</option>
+            <option value="30">30 sn</option>
+            <option value="60">1 dk</option>
+          </select>
+
+          <span id="tumalarm-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+          <span id="tumalarm-last-refresh" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 <strong>Nasıl Çalışır?</strong> Tüm alarmların listelendiği sekmenin adresini girin, "Chrome'u Aç & Bağlan" deyin; uygulama o sekmeden <u>tüm alarmları</u> canlı çeker (saha listenizle eşleşmeyenler dahil). Adres hatırlanır.
+        </div>
+        <details id="tumalarm-debug-details" style="margin-top:0.5rem;">
+          <summary style="cursor:pointer; font-size:0.72rem; color:var(--text-secondary);">🔧 Tarama detayı (bulunan sütun başlıkları, kapsayıcı, adım)</summary>
+          <pre id="tumalarm-debug-out" style="background:rgba(0,0,0,0.3); border-radius:6px; padding:0.6rem;
+            font-size:0.7rem; max-height:220px; overflow:auto; margin-top:0.4rem; white-space:pre-wrap;">—</pre>
+        </details>
+      </section>
+
+      <!-- MML Komut (sahaya komut koşma) -->
+      <section class="card" id="mml-section" style="display:none; padding:0.75rem 1rem; border-left:4px solid #8b5cf6; background:rgba(139,92,246,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#c4b5fd; font-size:0.88rem; white-space:nowrap;">🛠️ MML Komut</strong>
+          <div id="mml-conn-badge" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(139,92,246,0.15); border:1px solid rgba(139,92,246,0.35); color:#c4b5fd; white-space:nowrap;">● Bağlantı kontrol edilmedi</div>
+          <button class="btn primary" onclick="mmlCheckConnection()" id="mml-conn-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#7c3aed,#8b5cf6);">🔌 Bağlan / Kontrol</button>
+          <span id="mml-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 <strong>Nasıl Çalışır?</strong> Chrome'da <code style="color:#c4b5fd;">MML Command</code> sayfası açık olmalıdır (<code style="color:#c4b5fd;">...index.html#Access/Access_MML_Command</code>). Saha adını yazın — Excel'deki ad formatıyla OSSFace'deki farklıdır, bu yüzden yazılan metindeki <strong>sağ kodu</strong> otomatik çıkarılıp aranır (ör. “V6825 …” yazınca <code>V6825</code> ile arar). Saha seçilince komut alanı son kullandığınız komutla (yoksa <code>DSP UPEU</code> ile) otomatik dolar; <strong>⚡ Tek Tık</strong> düşük riskli komutu onay penceresi olmadan çalıştırır, yüksek riskli komutta güvenlik onayı ister. Kısayol: tabloda <strong>Ctrl + sağ tık</strong> doğrudan bu sekmede o sahayı açar.
+        </div>
+
+        <!-- Saha arama -->
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.7rem;">
+          <input id="mml-site-search" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();mmlSearch();}"
+                 placeholder="Saha adı ya da KOD (ör. V6825, 02548, GL70_02548) — birden çok saha için aramayı tekrarlayın..."
+                 style="flex:1; min-width:220px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                 border-radius:6px; padding:0.35rem 0.65rem; color:var(--text-primary); font-size:0.82rem;" />
+          <button class="btn secondary" onclick="mmlSearch()" id="mml-search-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">🔍 Saha Ara</button>
+          <button class="btn secondary" onclick="mmlAddAllCandidates()" id="mml-add-all-btn"
+                  style="padding:0.35rem 0.75rem; font-size:0.78rem; white-space:nowrap;" title="Son aramanın tüm sonuçlarını seçili listeye ekle (toplu çalıştırma için)">➕ Hepsini Ekle</button>
+        </div>
+        <div id="mml-candidates" style="margin-top:0.5rem; display:none;"></div>
+
+        <!-- Seçili sahalar -->
+        <div id="mml-selected-wrap" style="margin-top:0.6rem; display:none;">
+          <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:0.3rem;">Seçili saha(lar) (<span id="mml-selected-count">0</span>):</div>
+          <div id="mml-selected" style="display:flex; flex-wrap:wrap; gap:0.35rem;"></div>
+        </div>
+
+        <!-- Komut -->
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.7rem;">
+          <input id="mml-command" type="text" list="mml-cmd-list" placeholder="MML komutu (ör. DSP UPEU)"
+                 style="flex:1; min-width:220px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                 border-radius:6px; padding:0.35rem 0.65rem; color:var(--text-primary); font-size:0.82rem; font-family:ui-monospace,Consolas,monospace;" />
+          <datalist id="mml-cmd-list"></datalist>
+          <button class="btn secondary" onclick="mmlLoadCommands()" id="mml-cmd-catalog-btn"
+                  style="padding:0.35rem 0.75rem; font-size:0.78rem; white-space:nowrap;" title="Seçili sahanın komut listesini yükle (otomatik tamamlama)">📚 Komut Listesi</button>
+          <button class="btn primary" onclick="mmlRunQuick()" id="mml-run-quick-btn"
+                  style="padding:0.35rem 0.9rem; font-size:0.82rem; white-space:nowrap; background:linear-gradient(135deg,#0d9488,#14b8a6);"
+                  title="Saha yoksa ilk adayı ekler, komut boşsa son komutu/DSP UPEU yazar ve tek tıkla çalıştırır; yüksek riskli komutta onay ister">⚡ Tek Tık</button>
+          <button class="btn primary" onclick="mmlRunClick()" id="mml-run-btn"
+                  style="padding:0.35rem 1rem; font-size:0.82rem; white-space:nowrap; background:linear-gradient(135deg,#7c3aed,#a855f7);">▶️ Çalıştır</button>
+        </div>
+
+        <!-- Sonuçlar -->
+        <div id="mml-results-wrap" style="display:none; margin-top:0.8rem;">
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+            <span id="mml-results-summary" style="font-size:0.8rem; color:#c4b5fd; font-weight:700;"></span>
+            <button class="btn secondary" onclick="mmlExport('xlsx')" style="padding:0.3rem 0.7rem; font-size:0.75rem;">📥 Excel</button>
+            <button class="btn secondary" onclick="mmlExport('csv')" style="padding:0.3rem 0.7rem; font-size:0.75rem;">📄 CSV</button>
+            <button class="btn secondary" onclick="mmlClearResults()" style="padding:0.3rem 0.7rem; font-size:0.75rem;">🧹 Temizle</button>
+          </div>
+          <div id="mml-results" style="overflow-x:auto;"></div>
+        </div>
+      </section>
+
+      <!-- Saha (Main Topology: canlı alarm + hücre listesi) -->
+      <section class="card" id="saha-section" style="display:none; padding:0.75rem 1rem; border-left:4px solid #14b8a6; background:rgba(20,184,166,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#5eead4; font-size:0.88rem; white-space:nowrap;">🔍 Saha — Main Topology</strong>
+          <div id="saha-conn-badge" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(20,184,166,0.15); border:1px solid rgba(20,184,166,0.35); color:#5eead4; white-space:nowrap;">● Bağlantı kontrol edilmedi</div>
+          <button class="btn primary" onclick="sahaCheckConnection()" id="saha-conn-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap; background:linear-gradient(135deg,#0d9488,#14b8a6);">🔌 Bağlan / Kontrol</button>
+          <button class="btn secondary" onclick="sahaRefresh()" id="saha-refresh-btn"
+                  style="display:none; padding:0.35rem 0.75rem; font-size:0.78rem; white-space:nowrap;">🔄 Yenile</button>
+          <label style="display:none; align-items:center; gap:0.3rem; font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;" id="saha-auto-wrap">
+            🔄 Alarm oto. yenileme
+            <select id="saha-refresh-select" onchange="sahaSetRefreshSec()"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                    border-radius:6px; padding:0.15rem 0.35rem; color:var(--text-primary); font-size:0.76rem;">
+              <option value="0">Kapalı</option>
+              <option value="5">5 sn</option>
+              <option value="10">10 sn</option>
+              <option value="30">30 sn</option>
+              <option value="60">60 sn</option>
+            </select>
+          </label>
+          <span id="saha-last-refresh" style="font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;"></span>
+          <span id="saha-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 Chrome'da <code style="color:#5eead4;">Main Topology</code> sekmesi açık olmalıdır
+          (<code style="color:#5eead4;">...index.html#Access/Access_MainTopoTitle</code>). Saha kodunu/adını yazın
+          (ör. <code>A3788</code>) — sonuçtan <strong>🎯 saha (NE)</strong> satırını seçin. Canlı alarmlar
+          <strong style="color:#6ee7b7;">clear = yeşil</strong>, <strong style="color:#fca5a5;">aktif = kırmızı</strong>
+          gösterilir; altında sahanın hücre listesi gelir.
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.7rem;">
+          <input id="saha-site-search" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();sahaSearch();}"
+                 placeholder="Saha kodu / adı (ör. A3788, GL42_A3788_Ketenli) — Enter ile ara"
+                 style="flex:1; min-width:240px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                 border-radius:6px; padding:0.35rem 0.65rem; color:var(--text-primary); font-size:0.82rem;" />
+          <button class="btn secondary" onclick="sahaSearch()" id="saha-search-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">🔍 Saha Ara</button>
+        </div>
+        <div id="saha-candidates" style="margin-top:0.5rem; display:none;"></div>
+
+        <div id="saha-site-wrap" style="display:none; margin-top:0.7rem;">
+          <div id="saha-site-head" style="padding:0.5rem 0.7rem; border-radius:8px; background:rgba(255,255,255,0.04);
+               border:1px solid rgba(255,255,255,0.10); font-size:0.82rem;"></div>
+
+          <div style="margin-top:0.7rem;">
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.35rem;">
+              <strong style="color:#fca5a5; font-size:0.85rem;">🚨 Canlı Alarmlar</strong>
+              <span id="saha-alarm-summary" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+              <span id="saha-alarm-changes" style="font-size:0.76rem; font-weight:700;"></span>
+            </div>
+            <div id="saha-alarms" style="overflow-x:auto;"></div>
+          </div>
+
+          <div style="margin-top:0.9rem;">
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.35rem;">
+              <strong style="color:#7dd3fc; font-size:0.85rem;">📶 Hücre Listesi (<span id="saha-cells-count">0</span>)</strong>
+              <span id="saha-cells-note" style="font-size:0.72rem; color:var(--text-secondary);"></span>
+            </div>
+            <div id="saha-cells" style="overflow-x:auto;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 🖥️ VDI: Citrix penceresini arka planda kullan + uygulama içinde canlı göster -->
+      <section class="card" id="vdi-section" style="display:none; padding:0.75rem 1rem; border-left:4px solid #38bdf8; background:rgba(56,189,248,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#7dd3fc; font-size:0.88rem; white-space:nowrap;">🖥️ VDI — Citrix Arka Plan Köprüsü</strong>
+          <span id="vdi-target-badge" class="vdi-pill">● Hedef seçilmedi</span>
+          <span id="vdi-live-badge" class="vdi-pill" style="display:none; background:rgba(16,185,129,0.18); border-color:rgba(16,185,129,0.4); color:#6ee7b7;">● Canlı</span>
+          <button class="btn secondary" onclick="vdiRefreshWindows()" style="padding:0.3rem 0.7rem; font-size:0.76rem;">🔄 Pencereler</button>
+          <button class="btn secondary" onclick="vdiTogglePreview()" id="vdi-preview-btn" style="padding:0.3rem 0.7rem; font-size:0.76rem;">▶️ Önizleme</button>
+          <button class="btn secondary" onclick="vdiHide()" id="vdi-hide-btn" style="padding:0.3rem 0.7rem; font-size:0.76rem;">🙈 Gizle (ekran dışı)</button>
+          <button class="btn secondary" onclick="vdiShow()" id="vdi-show-btn" style="padding:0.3rem 0.7rem; font-size:0.76rem;">👁️ Göster</button>
+          <button class="btn secondary" onclick="vdiSelfTest()" id="vdi-test-btn" style="padding:0.3rem 0.7rem; font-size:0.76rem;">🧪 Test</button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.55rem;">
+          <label style="font-size:0.78rem; color:var(--text-secondary); white-space:nowrap;">Programın kullanacağı VDI:</label>
+          <select id="vdi-window-select" style="min-width:360px; max-width:100%; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:0.3rem 0.55rem; color:var(--text-primary); font-size:0.8rem;"></select>
+          <button class="btn primary" onclick="vdiSelectWindow()" style="padding:0.3rem 0.8rem; font-size:0.78rem; background:linear-gradient(135deg,#0284c7,#38bdf8);">Bu pencereyi kullan</button>
+        </div>
+
+        <div id="vdi-note" style="font-size:0.73rem; color:var(--text-secondary); margin-top:0.45rem;">
+          VDI penceresi <strong>simge durumuna küçültülmemeli</strong>. “Gizle” onu ekran dışına taşır; okuma ve arka plan girdisi devam eder.
+          Kullanıcı kendi VDI’sini ayrı bir pencerede kullanabilir — buradaki hedef yalnızca seçilen penceredir, diğerlerine dokunulmaz.
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap; margin-top:0.55rem;">
+          <span style="font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;">Girdi testi:</span>
+          <input id="vdi-test-text" type="text" value="VDI-TEST" style="width:180px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:0.28rem 0.5rem; color:var(--text-primary); font-size:0.78rem;" />
+          <button class="btn secondary" onclick="vdiSendTest()" style="padding:0.28rem 0.7rem; font-size:0.76rem;">⌨️ Gönder</button>
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;">
+            <input type="checkbox" id="vdi-allow-foreground" /> Ön plandayken de gönder
+          </label>
+          <span id="vdi-input-status" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap; margin-top:0.55rem;">
+          <span style="font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;">Veri kanalı:</span>
+          <span id="vdi-agent-badge" class="vdi-pill">🧩 Ajan kurulmadı</span>
+          <button class="btn secondary" onclick="vdiAgentInstall()" id="vdi-agent-install-btn" style="padding:0.28rem 0.7rem; font-size:0.76rem;" title="Ajanı VDI içindeki DevTools konsoluna yazar (tek seferlik, ~20-40 sn)">🧩 Ajanı Kur</button>
+          <button class="btn secondary" onclick="vdiEchoTest()" id="vdi-echo-btn" style="padding:0.28rem 0.7rem; font-size:0.76rem;" title="Ajanla gidiş-dönüş veri testi yapar">📡 Veri Testi</button>
+          <button class="btn secondary" onclick="vdiPickConsolePoint()" id="vdi-pick-btn" style="padding:0.28rem 0.7rem; font-size:0.76rem;" title="Önizlemede DevTools konsolunun girdi satırına tıklayarak odağı kaydet">🎯 Konsol Noktası</button>
+          <span id="vdi-agent-status" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+        </div>
+
+        <div id="vdi-test-result" style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.45rem; white-space:pre-wrap;"></div>
+
+        <div id="vdi-preview-box" class="vdi-preview-box">
+          <img id="vdi-preview-img" alt="VDI canlı önizleme" onclick="vdiPreviewClick(event)" />
+        </div>
+        <div id="vdi-preview-meta" style="font-size:0.72rem; color:var(--text-secondary); text-align:center; margin-top:0.3rem;"></div>
+      </section>
+
+      <!-- Açık Girişler + Potansiyel Girişler (çıkışı girilmemiş kayıtlar) -->
+      <section class="card" id="girisler-section" style="display:none; padding:0.75rem 1rem; border-left: 4px solid #0ea5e9; background: rgba(14, 165, 233, 0.05);">
+        <div class="girisler-subtabs" id="girisler-subtabs">
+          <button class="girisler-subtab active" id="girisler-sub-acik" onclick="selectGirislerSub('acik')"
+                  title="Çıkışı (müdahalesi) girilmemiş açık işler">🚪 Açık Girişler</button>
+          <button class="girisler-subtab" id="girisler-sub-potansiyel" onclick="selectGirislerSub('potansiyel')"
+                  title="Bir sahanın 150 m yakınında 5 dk'dan uzun duran ekipler">🎯 Potansiyel Girişler <span id="potansiyel-count">0</span></button>
+        </div>
+
+        <div id="girisler-acik-panel">
+          <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+            <strong style="color:#7dd3fc; font-size:0.88rem; display:flex; align-items:center; gap:0.4rem; white-space:nowrap;">
+              🚪 Açık Girişler (çıkış bekleyen çalışmalar)
+            </strong>
+            <span id="girisler-count-tag" style="background:rgba(14,165,233,0.2); color:#7dd3fc; border:1px solid rgba(14,165,233,0.4); font-size:0.75rem; font-weight:700; padding:0.15rem 0.55rem; border-radius:12px;">
+              0 Adet
+            </span>
+
+            <button class="btn" onclick="refreshOmcList('girisler')" id="girisler-refresh-btn"
+                    style="padding:0.35rem 0.85rem; font-size:0.8rem; font-weight:700; white-space:nowrap; background:linear-gradient(135deg,#0284c7,#0ea5e9); color:#fff; border:none; border-radius:6px; cursor:pointer; box-shadow:0 2px 5px rgba(14,165,233,0.3);">
+              🔄 Listeyi Yenile / Güncelle
+            </button>
+
+            <span id="girisler-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+            <span id="girisler-last-refresh" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+          </div>
+          <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+            💡 <strong>Açıklama:</strong> OMC Raporu Excel'inde <code style="color:#7dd3fc;">MÜDAHALE (ÇIKIŞ) SAATİ</code> henüz girilmemiş tüm kayıtlar burada listelenir — yani çalışması devam eden açık işler. "🚪 Çıkış Gir" butonuna bastığınızda şu anki saat Excel'e işlenir ve kayıt listeden düşer.
+          </div>
+        </div>
+
+        <div id="potansiyel-girisler-panel" style="display:none;">
+          <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+            <strong style="color:#fbbf24; font-size:0.88rem; display:flex; align-items:center; gap:0.4rem; white-space:nowrap;">
+              🎯 Potansiyel Girişler
+            </strong>
+            <span id="potansiyel-count-tag" style="background:rgba(251,191,36,0.16); color:#fbbf24; border:1px solid rgba(251,191,36,0.4); font-size:0.75rem; font-weight:700; padding:0.15rem 0.55rem; border-radius:12px;">
+              0 Adet
+            </span>
+            <button class="btn secondary" onclick="potentialScanNow(true)" id="potansiyel-refresh-btn"
+                    style="padding:0.3rem 0.75rem; font-size:0.76rem;">🔄 Şimdi Tara</button>
+            <button class="btn secondary" onclick="potentialClearEntries()"
+                    style="padding:0.3rem 0.75rem; font-size:0.76rem;">🗑️ Temizle</button>
+            <span id="potansiyel-status-text" style="font-size:0.76rem; color:var(--text-secondary);"></span>
+            <span id="potansiyel-last-scan" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+          </div>
+          <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+            💡 <strong>Kural:</strong> Bir ekip bir sahanın <strong>150 m</strong> yakınında ve hızı <strong>≤ 5 km/s</strong> iken <strong>5 dakikadan uzun</strong> beklerse buraya düşer; masaüstü bildirimi de gider. Ekip uzaklaşınca sayaç sıfırlanır. <br>🖱️ <strong>Sağ tık:</strong> satıra sağ tıklayınca o saha için <strong>rapora giriş</strong> formu açılır.
+          </div>
+          <div class="table-container" style="margin-top:0.55rem;">
+            <table id="potansiyel-table" class="potential-table">
+              <thead>
+                <tr><th>Ekip</th><th>Saha</th><th>Mesafe</th><th>Durma</th><th>Tespit</th><th style="width:150px;"></th></tr>
+              </thead>
+              <tbody id="potansiyel-tbody">
+                <tr><td colspan="6" class="potential-empty">Henüz potansiyel giriş yok. Bir ekip sahanın 150 m yakınında 5 dk durunca buraya düşer.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <details class="potential-ignores" style="margin-top:0.55rem;">
+            <summary>🔕 Yoksayılan ekip–saha çiftleri (<span id="potansiyel-ignore-count">0</span>)</summary>
+            <div id="potansiyel-ignore-list"></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Jeneratör Takip Barı -->
+      <section class="card" id="jenerator-section" style="display:none; padding:0.75rem 1rem; border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, 0.05);">
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <strong style="color:#fbbf24; font-size:0.88rem; display:flex; align-items:center; gap:0.4rem; white-space:nowrap;">
+            ⚡ Çalışan Jeneratörler
+          </strong>
+          <span id="jenerator-count-tag" style="background:rgba(245,158,11,0.2); color:#fbbf24; border:1px solid rgba(245,158,11,0.4); font-size:0.75rem; font-weight:700; padding:0.15rem 0.55rem; border-radius:12px;">
+            0 Adet
+          </span>
+
+          <button class="btn" onclick="refreshJeneratorTab()" id="jenerator-refresh-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; font-weight:700; white-space:nowrap; background:linear-gradient(135deg,#d97706,#f59e0b); color:#fff; border:none; border-radius:6px; cursor:pointer; box-shadow:0 2px 5px rgba(245,158,11,0.3);">
+            🔄 Listeyi Yenile / Güncelle
+          </button>
+
+          <span id="jenerator-status-text" style="font-size:0.78rem; color:var(--text-secondary);"></span>
+          <span id="jenerator-last-refresh" style="font-size:0.72rem; color:var(--text-secondary); margin-left:auto;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          💡 <strong>Açıklama:</strong> OMC Raporu Excel'inde <code style="color:#fbbf24;">J START TARİHİ/SAATİ</code> girilmiş fakat henüz <code style="color:#fbbf24;">J STOP</code> girilmemiş tüm sahalar burada listelenir. "🛑 Durdur" butonuna bastığınızda anında durdurma saati Excel'e işlenir.
+        </div>
+      </section>
+
+<!-- BOARD & SAHA ENVANTER ANALİZİ -->
+      <section class="card board-toolbar" id="board-section" style="display:none;">
+        <div class="board-toolbar-row">
+          <strong class="board-toolbar-title">🏗️ Görsel Board & Saha Envanter Analizi</strong>
+          <span id="board-file-name" class="board-file-name">Rapor yüklenmedi</span>
+          <span id="board-active-site" style="font-size:0.8rem; font-weight:700; color:#5eead4; background:rgba(20,184,166,0.12); border:1px solid rgba(20,184,166,0.35); border-radius:10px; padding:0.2rem 0.6rem; white-space:nowrap;">📍 Saha seçilmedi</span>
+          <div class="board-toolbar-actions">
+            <button class="board-btn primary" id="board-browse-btn" onclick="boardBrowse()">📂 Board Raporu Seç</button>
+            <button class="board-btn ghost" onclick="boardOpenPaste()">📋 Yapıştır</button>
+            <button class="board-btn ghost" onclick="boardRefresh()">🔄 Yenile</button>
+            <button class="board-btn ghost" onclick="boardCoverage()" title="Board raporundaki sahalar ile saha listenizin örtüşmesini göster">🔗 Saha Eşleşme</button>
+            <button class="board-btn present" id="board-open-presentation-btn" onclick="BoardPresentation.open()" style="display:none;">⛶ Tam Ekran Sunum</button>
+          </div>
+        </div>
+
+        <div class="board-toolbar-row board-toolbar-row2">
+          <label class="board-field site-picker">
+            <span>Saha <em id="board-site-count"></em></span>
+            <div class="board-site-box">
+              <input type="text" id="board-site-search" oninput="boardFilterSites(this.value)"
+                     onfocus="boardToggleSiteList(true)"
+                     placeholder="🔎 saha ara..." autocomplete="off" disabled />
+              <div class="board-site-list" id="board-site-list" hidden></div>
+            </div>
+            <input type="hidden" id="board-site-select" value="" />
+          </label>
+          <label class="board-field grow">
+            <span>Hızlı Arama</span>
+            <input type="text" id="board-search" oninput="boardFilter(this.value)"
+                   placeholder="🔎 Seri No, Slot No, Frame No veya model adı ara..." disabled />
+          </label>
+          <label class="board-check">
+            <input type="checkbox" id="board-show-links" checked onchange="boardRenderLinks()" />
+            <span>Fiber (CPRI) hatlarını göster</span>
+          </label>
+          <span id="board-status" class="board-status"></span>
+        </div>
+
+        <div class="board-stats">
+          <div class="board-stat rru"><h3>📡 Toplam RRU</h3><div class="board-stat-value" id="board-stat-rru">0</div><p>adet</p></div>
+          <div class="board-stat bbu"><h3>🧮 Aktif BBU Kartı</h3><div class="board-stat-value" id="board-stat-bbu">0</div><p>adet</p></div>
+          <div class="board-stat sfp"><h3>🔌 Optik SFP</h3><div class="board-stat-value" id="board-stat-sfp">0</div><p>adet</p></div>
+        </div>
+
+        <div class="board-empty" id="board-empty">
+          <div class="board-empty-icon">🏗️</div>
+          <p><strong>Henüz board raporu yüklenmedi ya da saha seçilmedi.</strong></p>
+          <p class="board-empty-hint">📂 <em>Board Raporu Seç</em> ile Excel/CSV raporunu seçin, 📋 <em>Yapıştır</em> ile rapor satırlarını doğrudan yapıştırın,
+             saha listesinden bir saha seçip <em>Board Raporunu Getir</em> deyin ya da saha kutusuna ad yazıp <strong>Enter</strong>'a basın —
+             IP'si olan aday otomatik seçilir. Desteklenen formatlar: .xlsx / .xls / .csv / .txt</p>
+        </div>
+
+        <div class="board-canvas" id="board-canvas" style="display:none;">
+          <div class="board-links" id="board-links"></div>
+          <div class="board-area">
+            <h3 class="board-area-title">🖥️ BBU Kasası — Slot 0 … 19</h3>
+            <p class="board-area-hint">Slot 0 &amp; 4: UBBP (yeşil) · Slot 7: UMPT (mavi) · Slot 16: FAN (gri) · Slot 19: UPEU güç (kırmızı). Karta tıklayın → donanım detayı.</p>
+            <div class="bbu-chassis" id="bbu-chassis"></div>
+          </div>
+
+          <div class="board-area">
+            <h3 class="board-area-title">📡 RRU &amp; Saha Kuleleri</h3>
+            <p class="board-area-hint">Bant gruplarına göre ayrılmıştır. BBU slotu ↔ RRU frame fiber hattı üzerinde gezinin.</p>
+            <div id="rru-groups" class="rru-groups"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kilitli Sahalar (deaktive edilen = kapatılan hücrelerin kalıcı kaydı) -->
+      <section class="card" id="kilitli-section" style="display:none; padding:0.75rem 1rem; border-left:4px solid #f97316; background:rgba(249,115,22,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#fdba74; font-size:0.88rem; white-space:nowrap;">🔒 Kilitli Sahalar — kapatılan hücreleri olan SAHALAR (biz · başka kullanıcı)</strong>
+          <span id="kilitli-count" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(249,115,22,0.18); border:1px solid rgba(249,115,22,0.4); color:#fdba74; white-space:nowrap;">0 hücre</span>
+          <span id="kilitli-note" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+          <span style="flex:1;"></span>
+          <button class="btn secondary" onclick="kilitliExportCsv()" style="padding:0.3rem 0.7rem; font-size:0.75rem;">📥 CSV</button>
+          <button class="btn secondary" onclick="kilitliClearAll()" style="padding:0.3rem 0.7rem; font-size:0.75rem;">🧹 Listeyi Temizle</button>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          🔍 Saha sekmesinde <strong style="color:#fca5a5;">🔒 Deaktive Et</strong> ile kapatılan hücreler buraya
+          <strong>SAHA bazında</strong> kaydedilir (uygulama kapansa da silinmez).
+          <strong style="color:#fdba74;">Başka bir kullanıcı</strong> hücre kapattıysa sahayı Saha sekmesinde açıp üstteki
+          <strong>🔒 Sahayı listeye ekle</strong> düğmesiyle sahanın kapalı hücrelerinin tümünü tek seferde ekleyebilirsiniz
+          (kim kapattı / not alanı — sahada hiçbir şeye dokunulmaz).
+          Liste <strong>her sahaya tek satır</strong> gösterir (kapalı/toplam hücre sayısı, kademeler, son işlem); satırdaki
+          <strong style="color:#6ee7b7;">🟢 Aktive Et</strong> ile sahanın kapalı hücrelerini topluca yeniden açabilir (ACT CELL / ACT NRCELL),
+          <strong style="color:#5eead4;">🎯 Git</strong> ile sahayı Saha sekmesinde açabilir, <strong>✖</strong> ile sahayı listeden çıkarabilirsiniz.
+        </div>
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.7rem;">
+          <input id="kilitli-search" type="text" oninput="sahaFilter('kilitli', this.value)"
+                 placeholder="Saha / NE / cell id / kademe ara"
+                 style="flex:1; min-width:220px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                 border-radius:6px; padding:0.32rem 0.6rem; color:var(--text-primary); font-size:0.8rem;" />
+          <label style="display:flex; align-items:center; gap:0.35rem; font-size:0.78rem; color:var(--text-secondary);">
+            <input type="checkbox" id="kilitli-only-open" onchange="renderKilitli()" checked /> yalnız hâlâ kapalı olanlar
+          </label>
+        </div>
+        <div id="kilitli-list" style="overflow-x:auto; margin-top:0.6rem;"></div>
+      </section>
+
+      <!-- Board saha eslesme (kapsam) modal -->
+      <div class="modal-overlay" id="board-coverage-modal" style="display:none;">
+        <div class="modal-content" style="max-width:940px;">
+          <h2 style="margin-bottom:0.4rem;">🔗 Saha Eşleşme (Kapsam) Raporu</h2>
+          <p style="font-size:0.78rem; color:var(--text-secondary); margin-bottom:0.6rem;">
+            Board raporundaki sahalar, yüklediğiniz saha listesiyle karşılaştırılır. Adlar farklı önekle
+            yazılmış olsa da (ör. <code>GL07_…</code> ↔ <code>B07_…</code>) saha kodu / sayısal id üzerinden eşleştirilir.
+          </p>
+          <div class="board-cov-stats" id="board-cov-stats"></div>
+          <div class="board-cov-cols">
+            <div class="board-cov-col"><h4>✅ Eşleşen (örnek)</h4><div class="board-cov-list" id="board-cov-matched"></div></div>
+            <div class="board-cov-col"><h4>⚠️ Board'da var, listede yok</h4><div class="board-cov-list" id="board-cov-boardonly"></div></div>
+            <div class="board-cov-col"><h4>⚠️ Listede var, board'da yok</h4><div class="board-cov-list" id="board-cov-listonly"></div></div>
+          </div>
+          <div style="display:flex; gap:0.5rem; justify-content:flex-end; margin-top:0.7rem;">
+            <button class="board-btn ghost" onclick="document.getElementById('board-coverage-modal').style.display='none'">Kapat</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board paste modal -->
+      <div class="modal-overlay" id="board-paste-modal" style="display:none;">
+        <div class="modal-content" style="max-width:820px;">
+          <h2 style="margin-bottom:0.6rem;">📋 Board Raporu Satırlarını Yapıştır</h2>
+          <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.6rem;">
+            Excel'den kopyaladığınız virgülle ayrılmış satırları buraya yapıştırın (her satır bir cihaz).
+          </p>
+          <textarea id="board-paste-text" rows="12"
+                    style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12);
+                    border-radius:6px; padding:0.7rem; color:var(--text-primary); font-family:ui-monospace,monospace;
+                    font-size:0.74rem; resize:vertical;"
+                    placeholder="BTS5900,NE=15951,GL32_K6332_IspartaDeriOSB_SVAAC,..."></textarea>
+          <div style="display:flex; gap:0.5rem; justify-content:flex-end; margin-top:0.7rem;">
+            <button class="board-btn ghost" onclick="boardClosePaste()">Vazgeç</button>
+            <button class="board-btn primary" onclick="boardDoPaste()">🔎 Analiz Et</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board inventory modal (slot / rru detay) -->
+      <div class="modal-overlay board-inv-modal" id="board-inv-modal" style="display:none;">
+        <div class="modal-content" style="max-width:900px;">
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <h2 id="board-inv-title" style="margin:0; flex:1;">Donanım Detayı</h2>
+            <button class="board-btn ghost" onclick="BoardEnvanterModal.close()">✕ Kapat</button>
+          </div>
+          <div id="board-inv-body" class="board-inv-body"></div>
+        </div>
+      </div>
+
+      <!-- Tam ekran Board Sunumu (sahaya tiklayinca acilan gorsel sunum) -->
+      <div class="board-presentation" id="board-presentation" style="display:none;">
+        <div class="board-pres-header">
+          <div class="board-pres-titles">
+            <span class="board-pres-kicker">🏗️ Görsel Board &amp; Saha Envanter Analizi</span>
+            <h2 class="board-pres-title" id="board-pres-site">-</h2>
+            <span class="board-pres-ne" id="board-pres-ne"></span>
+          </div>
+          <div class="board-pres-actions">
+            <label class="board-check">
+              <input type="checkbox" id="board-pres-show-links" checked onchange="boardRenderLinks()" />
+              <span>Fiber hatları</span>
+            </label>
+            <input type="text" id="board-pres-search" class="board-pres-search"
+                   oninput="boardFilter(this.value)"
+                   placeholder="🔎 Seri / Slot / Frame / model ara..." />
+            <button class="board-btn ghost" onclick="BoardPresentation.close()" title="Kapat (Esc)">✕ Kapat</button>
+          </div>
+        </div>
+
+        <div class="board-pres-stats">
+          <div class="board-stat rru"><h3>📡 Toplam RRU</h3><div class="board-stat-value" id="board-pres-rru">0</div><p>adet</p></div>
+          <div class="board-stat bbu"><h3>🧮 Aktif BBU Kartı</h3><div class="board-stat-value" id="board-pres-bbu">0</div><p>adet</p></div>
+          <div class="board-stat sfp"><h3>🔌 Optik SFP</h3><div class="board-stat-value" id="board-pres-sfp">0</div><p>adet</p></div>
+          <div class="board-stat link"><h3>🔗 CPRI Hattı</h3><div class="board-stat-value" id="board-pres-link-count">0</div><p>eşleşme</p></div>
+        </div>
+
+        <div class="board-pres-body">
+          <div class="board-area">
+            <h3 class="board-area-title">🖥️ BBU Kasası — Slot 0 … 19</h3>
+            <p class="board-area-hint">Slot 0 &amp; 4: UBBP (yeşil) · Slot 7: UMPT (mavi) · Slot 16: FAN (gri) · Slot 19: UPEU güç (kırmızı). Karta tıklayın → donanım detayı.</p>
+            <div class="bbu-chassis" id="board-pres-chassis"></div>
+          </div>
+          <div class="board-area">
+            <h3 class="board-area-title">📡 RRU &amp; Saha Kuleleri</h3>
+            <p class="board-area-hint">Bant gruplarına göre ayrılmıştır. BBU slotu ↔ RRU frame fiber hattı üzerinde gezinin.</p>
+            <div class="board-links" id="board-pres-links"></div>
+            <div id="board-pres-rru-groups" class="rru-groups"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Date Filter Tabs (only for Planlı) -->
+      <section class="card date-filter-section" id="date-section" style="display:none;">
+        <h2>📅 Gün Seçimi</h2>
+        <div class="date-tabs" id="date-tabs"></div>
+      </section>
+
+      <!-- Stats Dashboard -->
+
+      <section class="dashboard" id="dashboard" style="display:none;">
+        <div class="card stat-card">
+          <h3>📊 Toplam Planlı Kesinti</h3>
+          <div class="stat-value" id="stat-total">0</div>
+          <p class="stat-sub">tüm ilçeler</p>
+        </div>
+        <div class="card stat-card planned">
+          <h3>🏗️ Etkilenen Saha (Planlı)</h3>
+          <div class="stat-value" id="stat-affected">0</div>
+          <p class="stat-sub">seçili gün</p>
+        </div>
+        <div class="card stat-card danger">
+          <h3>🚨 Aktif Arıza Eşleşmesi</h3>
+          <div class="stat-value" id="stat-active">0</div>
+          <p class="stat-sub">anlık</p>
+        </div>
+        <div class="card stat-card warning">
+          <h3>📋 Takip Edilen Saha</h3>
+          <div class="stat-value" id="stat-stations">0</div>
+          <p class="stat-sub">Excel'den</p>
+        </div>
+      </section>
+
+      <!-- Results Table -->
+      <section class="card results" id="results-section" style="display:none;">
+        <div class="results-header">
+          <div class="results-header-left" style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <h2 id="results-title">⚠️ Etkilenen Sahalar</h2>
+            <span class="results-count" id="results-count"></span>
+            <button class="btn secondary btn-sm" onclick="exportToExcel()" style="padding: 0.35rem 0.7rem; font-size: 0.75rem;">📥 Excel'e Aktar</button>
+            <button class="btn primary btn-sm" onclick="openBulkPinModal()" style="padding: 0.35rem 0.7rem; font-size: 0.75rem; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3); color: #fbbf24;">📥 Toplu Takip Ekle</button>
+            <button id="clear-pins-btn" class="btn secondary btn-sm" onclick="clearAllPins()" style="display:none; padding: 0.35rem 0.7rem; font-size: 0.75rem; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); color: #f87171;">🗑️ Takibi Temizle</button>
+            <span id="auto-refresh-badge" class="refresh-badge" style="display: none;">
+              <span class="pulse-dot"></span>
+              <span>3 dk'da bir otomatik yenileme aktif (Son yenileme: <span id="last-update-time">-</span>)</span>
+            </span>
+            <span id="pin-sort-container" style="display: none; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-secondary); background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); padding: 0.35rem 0.65rem; border-radius: 6px;">
+              <input type="checkbox" id="pin-sort-check" onchange="renderTable()" checked style="cursor: pointer;" />
+              <label for="pin-sort-check" style="cursor: pointer; font-weight: 500; color: #fbbf24; margin: 0; user-select: none;">Takip Sırasına Göre Listele</label>
+            </span>
+          </div>
+          <div class="results-search-container" style="display: flex; align-items: center; gap: 0.6rem;">
+            <!-- Table Font Size Adjuster -->
+            <div class="font-size-adjuster" title="Ekrana sığdırmak için tablo yazı boyutunu küçültün/büyütün">
+              <span style="font-size:0.72rem; color:#94a3b8; font-weight:600;">Font:</span>
+              <button class="font-btn" onclick="adjustTableFontSize(-0.05)" title="Yazıyı Küçült (Ekrana Sığdır)">A-</button>
+              <span id="font-size-display" style="font-size:0.72rem; color:#60a5fa; font-family:monospace; min-width:32px; text-align:center;">100%</span>
+              <button class="font-btn" onclick="adjustTableFontSize(0.05)" title="Yazıyı Büyüt">A+</button>
+              <button class="font-btn reset" onclick="resetTableFontSize()" title="Varsayılan Font Boyutuna Dön">↺</button>
+            </div>
+            <input type="text" id="search-input" class="search-box" placeholder="🔍 Saha, mahalle veya neden ara..." oninput="debounceRender()" />
+          </div>
+        </div>
+        <div class="table-container">
+          <table id="results-table">
+            <thead>
+              <tr>
+                <th data-column="tip" class="col-tip" style="width: 120px; display:none;" onclick="sortTable('tip')" id="th-tip"><span class="th-label">Tip</span> <span class="sort-icon"></span></th>
+                <th data-column="saha" class="col-saha" style="width: 320px;" onclick="sortTable('saha')"><span class="th-label">Saha</span> <span class="sort-icon"></span></th>
+                <th data-column="il" class="col-il" style="width: 100px;" onclick="sortTable('il')"><span class="th-label">İl</span> <span class="sort-icon"></span></th>
+                <th data-column="ilce" class="col-ilce" style="width: 160px;" onclick="sortTable('ilce')"><span class="th-label">İlçe</span> <span class="sort-icon"></span></th>
+                <th data-column="mahalle" class="col-mahalle" style="width: 320px;" onclick="sortTable('mahalle')"><span class="th-label">Mahalle</span> <span class="sort-icon"></span></th>
+                <th data-column="tarih" class="col-tarih" style="width: 130px;" onclick="sortTable('tarih')" id="th-tarih"><span class="th-label">Tarih</span> <span class="sort-icon"></span></th>
+                <th data-column="saat" class="col-saat" style="width: 160px;" onclick="sortTable('baslangic')" id="th-saat"><span class="th-label">Saat Aralığı</span> <span class="sort-icon"></span></th>
+                <th data-column="neden" class="col-neden" style="width: 320px;" onclick="sortTable('neden')" id="th-neden"><span class="th-label">Neden</span> <span class="sort-icon"></span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="7" class="empty-state">Analiz bekleniyor...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- 🗺️ HARİTA ana sekmesi: sahalar + Mains/Kapı Açık/Tüm Alarmlar süzgeci + ekipler -->
+    <main id="master-harita" style="display:none;">
+      <div class="rtn-sub-body">
+      <section class="card" id="harita-section" style="padding:0.75rem 1rem; border-left:4px solid #22c55e; background:rgba(34,197,94,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#86efac; font-size:0.88rem; white-space:nowrap;">🗺️ Harita — saha · alarm · ekip</strong>
+          <span id="harita-status" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+          <span style="flex:1;"></span>
+          <label class="harita-chk"><input type="checkbox" id="harita-show-alarms" checked onchange="haritaRenderAlarms()"
+                  title="🚨 Tüm Alarmlar sekmesindeki canlı listeyi haritada gösterir"> 🚨 Tüm Alarmlar</label>
+          <label class="harita-chk">Filtre
+            <select id="harita-alarm-type" class="harita-il" onchange="haritaRenderAlarms()"
+                    title="Tüm Alarmlar listesinden spesifik alarm tipi — yalnız o alarmı veren sahalar listelenir">
+              <option value="">Tüm alarmlar</option>
+            </select>
+          </label>
+          <label class="harita-chk"><input type="checkbox" id="harita-show-stations" checked onchange="haritaRenderStations()"> Sahalar</label>
+          <label class="harita-chk"><input type="checkbox" id="harita-show-mains" checked onchange="haritaRenderStations()"> ⚡ Mains</label>
+          <label class="harita-chk"><input type="checkbox" id="harita-show-vehicles" checked onchange="haritaRenderVehicles()"> 🚚 Ekipler</label>
+          <select id="harita-il" class="harita-il" onchange="haritaRenderStations()" title="Yalnız seçilen ilin sahalarını göster">
+            <option value="">Tüm iller</option>
+          </select>
+          <button class="btn secondary" id="harita-fetch-btn" onclick="haritaFetchAlarms()"
+                  title="🚨 Tüm Alarmlar listesini Chrome'daki OSSFace sekmesinden okur"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">📡 Alarmları Çek</button>
+          <button class="btn secondary" onclick="haritaFit()" title="Tüm noktaları ekrana sığdır"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">⛶ Sığdır</button>
+          <button class="btn secondary" onclick="haritaRefresh()" title="Sahaları, alarm süzgecini ve Arvento ekiplerini yenile"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">🔄 Yenile</button>
+          <button class="btn secondary harita-view-btn active" id="harita-view-2d" onclick="haritaSetView('2d')"
+                  title="Normal (2D) harita" style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">🗺️ 2D</button>
+          <button class="btn secondary harita-view-btn" id="harita-view-3d" onclick="haritaSetView('3d')"
+                  title="KMZ'deki kule/OD tipi ve yüksekliğiyle 3D görünüm" style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">🧊 3D</button>
+          <button class="btn secondary harita-view-btn" id="harita-view-bolge" onclick="haritaSetView('bolge')"
+                  title="Planlı/arıza kesintisi olan mahalleleri haritada vurgula (alternatif görünüm)" style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">⚡ Bölgeler</button>
+        </div>
+        <div id="harita-route-panel" class="harita-route-panel" style="display:none;"></div>
+        <div class="harita-hint">
+          💡 Alarm verisi M2000 → <strong>🚨 Tüm Alarmlar</strong> sekmesinin canlı listesinden gelir.
+          <strong>Filtre</strong> ile spesifik alarm seçince <strong>yalnız o alarmı veren sahalar</strong>
+          solda listelenir ve haritada işaretlenir. Ekipler Arvento'dan
+          <strong>ekip adıyla</strong> gelir (plaka yazılmaz); yalnız 6 ildeki araçlar gösterilir.<br>
+          🚚 <strong>Ölçüm:</strong> önce bir ekibe, sonra bir sahaya tıklayın; gerçek yol rotası çizilir,
+          mesafeyi ve ortalama süreyi üstteki panelde görürsünüz.
+        </div>
+        <div class="harita-grid">
+          <div id="harita-alarm-list" class="harita-list"></div>
+          <div class="harita-map-stack">
+            <div id="harita-map"></div>
+            <div id="harita-bolge-panel" class="harita-bolge-panel" style="display:none;"></div>
+            <div id="harita-3d-wrap" style="display:none;">
+              <div id="harita-3d-map" aria-label="Sahaların harita üstünde 3D kule/bina görünümü"></div>
+              <div class="harita-3d-toolbar">
+                <input id="harita-3d-search" list="harita-3d-list" placeholder="🔎 Saha seç…" autocomplete="off"
+                       onkeydown="harita3dSearch(event)" onchange="harita3dSearch(event)"
+                       title="Saha adı yazın ya da listeden seçin — harita sahaya uçar">
+                <datalist id="harita-3d-list"></datalist>
+                <button type="button" onclick="harita3dTogglePitch()" title="Eğik ↔ üstten görünüm">⛰</button>
+                <button type="button" onclick="harita3dReset()" title="Kuzeyi yukarı al">🧭</button>
+                <button type="button" id="harita-3d-exag" class="h3d-wide" onclick="harita3dToggleExag()"
+                        title="Yükseklikler 2,5× abartılı — gerçek ölçek için tıklayın">↕ 2,5×</button>
+                <button type="button" onclick="harita3dFit()" title="Tüm sahaları sığdır">⛶</button>
+              </div>
+              <div class="harita-3d-help">
+                <span id="harita-3d-stat">3D hazırlanıyor…</span> ·
+                🖱️ Sağ tık + sürükle (ya da Ctrl + sürükle): döndür / eğ · Tekerlek: yakınlaştır · Tıkla: künye
+                <span class="h3d-legend"><i class="h3d-dot h3d-kule"></i>Kule <i class="h3d-dot h3d-cati"></i>Çatı kulesi
+                  <i class="h3d-dot h3d-bina"></i>Bina <i class="h3d-dot h3d-zemin"></i>Zemin <i class="h3d-dot h3d-mobil"></i>Mobil
+                  <i class="h3d-dot h3d-direk"></i>Direk <i class="h3d-dot h3d-mains"></i>Mains</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="harita-legend">
+          <span><i class="hl-dot hl-station"></i> Saha</span>
+          <span><i class="hl-dot hl-mains"></i> ⚡ Mains alarmı olan saha</span>
+          <span><i class="hl-dot hl-alarm"></i> Seçili alarmı olan saha</span>
+          <span><i class="hl-dot hl-vehicle"></i> 🚚 Ekip · hareketli</span>
+          <span><i class="hl-dot hl-idle"></i> 🚚 Ekip · duruyor</span>
+          <span><i class="hl-dot hl-route"></i> Ekip → saha rotası</span>
+          <span class="hl-hint">⚡ Bölgeler (yalnız şu an + bugün): <b style="color:#f87171">kırmızı</b> arıza, <b style="color:#fb923c">turuncu</b> planlı · şu an sürüyor, <b style="color:#facc15">sarı</b> bugün planlı (başlamadı / bitti); kesikli çizgi = sınır bulunamadı, yaklaşık alan.</span>
+          <span class="hl-hint">🧊 3D: harita üstünde KMZ'deki <b>yapı tipi</b> (Construction_Type), <b>OD/ID</b> (Site_Sector_Type) ve <b>kule yüksekliği</b> (Tower_Height); yaklaştıkça sahalar sütuna dönüşür.</span>
+        </div>
+      </section>
+      </div>
+    </main>
+
+    <!-- RTN ana sekmesi (yer tutucu — bağlantılar daha sonra) -->
+    <main id="master-rtn" style="display:none;">
+      <nav class="rtn-subtabs">
+      <button class="rtn-subtab active" id="rtn-sub-alarm" onclick="selectRtnSub('alarm')">🚨 Tüm Alarmlar</button>
+      <button class="rtn-subtab" id="rtn-sub-temp" onclick="selectRtnSub('temp')">🌡️ Temp</button>
+      <button class="rtn-subtab" id="rtn-sub-eas" onclick="selectRtnSub('eas')">🔌 EAS</button>
+      <button class="rtn-subtab" id="rtn-sub-topo" onclick="selectRtnSub('topo')">🗺️ Main Topology</button>
+      <button class="rtn-subtab" id="rtn-sub-saha" onclick="selectRtnSub('saha')">🏷️ Saha</button>
+      </nav>
+      <div class="rtn-sub-body">
+      <section class="rtn-sub-pane card" id="rtn-pane-alarm" style="padding:0.9rem 1.1rem; border-left:4px solid #dc2626; background:rgba(220,38,38,0.04);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#fca5a5; font-size:0.88rem; white-space:nowrap;">🚨 RTN · Tüm Alarmlar</strong>
+          <div class="live-badge off" id="rtn-alarm-badge" title="Chrome'daki NMS görünümüne bağlantı durumu">Bekleniyor</div>
+          <button class="btn secondary" onclick="rtnAlarmsFetch('alarm')" id="rtn-alarm-fetch-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">📡 Alarmları Çek</button>
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;">
+            🔄 oto.
+            <select id="rtn-alarm-refresh-select" onchange="rtnAlarmsSetRefreshSec()"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                    border-radius:6px; padding:0.15rem 0.35rem; color:var(--text-primary); font-size:0.76rem;">
+              <option value="0">Kapalı</option>
+              <option value="10">10 sn</option>
+              <option value="30">30 sn</option>
+              <option value="60">60 sn</option>
+              <option value="120">120 sn</option>
+            </select>
+          </label>
+          <span id="rtn-alarm-last" style="font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;"></span>
+          <span id="rtn-alarm-status" style="font-size:0.78rem; color:var(--text-secondary); flex:1; min-width:140px;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.35rem;">
+          💡 Chrome'da NMS (<code>192.0.2.20</code>) üzerinde <strong>“AKDENIZ RTN TUM ALARMLAR SKUTUKK”</strong>
+          şablonlu <em>Current Alarms</em> görünümü açık olmalı. Okuma <u>pasiftir</u> — sayfanın kendi alarm isteği
+          tekrarlanır; NMS'e yeni komut gönderilmez.
+        </div>
+        <div id="rtn-alarm-body" style="margin-top:0.6rem;"></div>
+      </section>
+      <section class="rtn-sub-pane card" id="rtn-pane-temp" style="display:none; padding:0.9rem 1.1rem; border-left:4px solid #f59e0b; background:rgba(245,158,11,0.04);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#fbbf24; font-size:0.88rem; white-space:nowrap;">🌡️ RTN · Temp</strong>
+          <div class="live-badge off" id="rtn-temp-badge" title="Chrome'daki NMS görünümüne bağlantı durumu">Bekleniyor</div>
+          <button class="btn secondary" onclick="rtnAlarmsFetch('temp')" id="rtn-temp-fetch-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">📡 Alarmları Çek</button>
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;">
+            🔄 oto.
+            <select id="rtn-temp-refresh-select" onchange="rtnAlarmsSetRefreshSec()"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                    border-radius:6px; padding:0.15rem 0.35rem; color:var(--text-primary); font-size:0.76rem;">
+              <option value="0">Kapalı</option>
+              <option value="10">10 sn</option>
+              <option value="30">30 sn</option>
+              <option value="60">60 sn</option>
+              <option value="120">120 sn</option>
+            </select>
+          </label>
+          <span id="rtn-temp-last" style="font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;"></span>
+          <span id="rtn-temp-status" style="font-size:0.78rem; color:var(--text-secondary); flex:1; min-width:140px;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.35rem;">
+          💡 Chrome'da NMS (<code>192.0.2.20</code>) üzerinde <strong>“AKDENIZ RTN TEMP ALARM SKUTUK”</strong>
+          şablonlu <em>Current Alarms</em> görünümü açık olmalı. Okuma <u>pasiftir</u> — sayfanın kendi alarm isteği
+          tekrarlanır; NMS'e yeni komut gönderilmez.
+        </div>
+        <div id="rtn-temp-body" style="margin-top:0.6rem;"></div>
+      </section>
+      <section class="rtn-sub-pane card" id="rtn-pane-eas" style="display:none; padding:0.9rem 1.1rem; border-left:4px solid #38bdf8; background:rgba(56,189,248,0.04);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#7dd3fc; font-size:0.88rem; white-space:nowrap;">🔌 RTN · EAS</strong>
+          <div class="live-badge off" id="rtn-eas-badge" title="Chrome'daki NMS görünümüne bağlantı durumu">Bekleniyor</div>
+          <button class="btn secondary" onclick="rtnAlarmsFetch('eas')" id="rtn-eas-fetch-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">📡 Alarmları Çek</button>
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.76rem; color:var(--text-secondary); white-space:nowrap;">
+            🔄 oto.
+            <select id="rtn-eas-refresh-select" onchange="rtnAlarmsSetRefreshSec()"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                    border-radius:6px; padding:0.15rem 0.35rem; color:var(--text-primary); font-size:0.76rem;">
+              <option value="0">Kapalı</option>
+              <option value="10">10 sn</option>
+              <option value="30">30 sn</option>
+              <option value="60">60 sn</option>
+              <option value="120">120 sn</option>
+            </select>
+          </label>
+          <span id="rtn-eas-last" style="font-size:0.74rem; color:var(--text-secondary); white-space:nowrap;"></span>
+          <span id="rtn-eas-status" style="font-size:0.78rem; color:var(--text-secondary); flex:1; min-width:140px;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.35rem;">
+          💡 Chrome'da NMS (<code>192.0.2.20</code>) üzerinde <strong>“AKDENIZ RTN EAS ALARM SKUTUK”</strong>
+          şablonlu <em>Current Alarms</em> görünümü açık olmalı. Okuma <u>pasiftir</u> — sayfanın kendi alarm isteği
+          tekrarlanır; NMS'e yeni komut gönderilmez.
+        </div>
+        <div id="rtn-eas-body" style="margin-top:0.6rem;"></div>
+      </section>
+      <section class="rtn-sub-pane card" id="rtn-pane-topo" style="display:none; padding:0.9rem 1.1rem; border-left:4px solid #a78bfa; background:rgba(167,139,250,0.04);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#c4b5fd; font-size:0.88rem; white-space:nowrap;">🗺️ RTN · Main Topology</strong>
+          <div class="live-badge off" id="rtn-topo-badge" title="Pasif yakalanan topoloji verisi (disk) durumu">Bekleniyor</div>
+          <button class="btn secondary" onclick="rtnTopoLoad(true)" id="rtn-topo-reload-btn"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">🔄 Yenile</button>
+          <button class="btn secondary" onclick="rtnTopoAlarmOverlay()" id="rtn-topo-alarm-btn"
+                  title="Tüm Alarmlar görünümünden canlı okuma yapıp kasaları işaretler"
+                  style="padding:0.35rem 0.85rem; font-size:0.8rem; white-space:nowrap;">🚨 Canlı Alarm İşaretle</button>
+          <span id="rtn-topo-status" style="font-size:0.78rem; color:var(--text-secondary); flex:1; min-width:140px;"></span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.35rem;">
+          💡 Veri <u>pasiftir</u> — Chrome'daki 0.2.20 topoloji sekmesi gezerken sayfanın KENDİ istekleri
+          yakalanıp derlendi (NMS'e yeni komut gönderilmez). Harita, seçilen sahanın gerçek yerleşimini
+          (NMS tuval koordinatları) ve kasa–kasa linklerini gösterir.
+        </div>
+        <div id="rtn-topo-summary" style="margin-top:0.55rem; display:flex; gap:0.4rem; flex-wrap:wrap;"></div>
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap; margin-top:0.55rem;">
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.78rem; color:var(--text-secondary); white-space:nowrap;">
+            🏙️ Şehir
+            <select id="rtn-topo-city" onchange="rtnTopoCityChange()"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:0.2rem 0.4rem; color:var(--text-primary); font-size:0.78rem; color-scheme:dark;"></select>
+          </label>
+          <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.78rem; color:var(--text-secondary); white-space:nowrap;">
+            📍 Saha
+            <select id="rtn-topo-saha" onchange="rtnTopoSahaChange(this.value)"
+                    style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:0.2rem 0.4rem; color:var(--text-primary); font-size:0.78rem; color-scheme:dark;"></select>
+          </label>
+          <input id="rtn-topo-search" type="text" placeholder="Kasa ara (ad / kod / IP) — Enter"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();rtnTopoSearch();}"
+                 style="flex:1; min-width:200px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:0.3rem 0.6rem; color:var(--text-primary); font-size:0.8rem;" />
+          <button class="btn secondary" onclick="rtnTopoSearch()" id="rtn-topo-search-btn"
+                  style="padding:0.32rem 0.8rem; font-size:0.8rem; white-space:nowrap;">🔍 Bul</button>
+          <span id="rtn-topo-search-info" style="font-size:0.76rem; color:var(--text-secondary);"></span>
+        </div>
+        <div id="rtn-topo-detail" style="display:none; margin-top:0.6rem; padding:0.55rem 0.7rem; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.10); font-size:0.8rem;"></div>
+        <canvas id="rtn-topo-canvas" style="width:100%; height:520px; margin-top:0.6rem; border:1px solid rgba(255,255,255,0.08); border-radius:8px; background:rgba(0,0,0,0.18); cursor:grab; display:block;"></canvas>
+        <div id="rtn-topo-legend" style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem; display:flex; gap:0.7rem; flex-wrap:wrap;"></div>
+      </section>
+      <section class="rtn-sub-pane card" id="rtn-pane-saha" style="display:none; padding:0.9rem 1.1rem; border-left:4px solid #22d3ee; background:rgba(34,211,238,0.05);">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <strong style="color:#67e8f9; font-size:0.88rem; white-space:nowrap;">🛰️ RTN Kasaları — 0.2.20</strong>
+          <span id="rtn-count" style="font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:10px;
+            background:rgba(34,211,238,0.18); border:1px solid rgba(34,211,238,0.4); color:#67e8f9; white-space:nowrap;">— kasa</span>
+          <span id="rtn-meta" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+          <span style="flex:1;"></span>
+          <button class="btn secondary" onclick="rtnReload()" id="rtn-reload-btn"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">🔄 Yenile</button>
+          <button class="btn secondary" onclick="rtnRefreshSnapshot()" id="rtn-snapshot-btn"
+                  title="0.2.20'teki RTN sekmesini BİR KEZ okur ve AKDENIZ(ANTALYA) alt ağının anlık görüntüsünü tazeler. Oturum düşmesin diye yalnız kanıtlanmış uçlar kullanılır, 401'de hemen durur."
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;
+                  background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.45); color:#67e8f9;">⬇️ Anlık görüntüyü tazele</button>
+          <button class="btn secondary" onclick="rtnSetView(_rtnView === 'grafik' ? 'tablo' : 'grafik')" id="rtn-view-btn"
+                  title="Tablo ↔ ağ grafiği (aynı saha / aynı bölüm kümeleri)"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;
+                  background:rgba(34,211,238,0.10); border:1px solid rgba(34,211,238,0.35); color:#67e8f9;">🕸️ Grafik</button>
+          <button class="btn secondary" onclick="rtnExportCsv()"
+                  style="padding:0.3rem 0.7rem; font-size:0.75rem; white-space:nowrap;">📥 CSV</button>
+        </div>
+        <div id="rtn-snapshot-status" style="font-size:0.74rem; color:var(--text-secondary); margin-top:0.35rem;"></div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.4rem;">
+          📍 <strong style="color:#67e8f9;">Kapsam: AKDENIZ(ANTALYA)</strong> — 0.2.20 topolojisinde
+          <code>Physical Root › RTN_SUBNET › AKDENIZ(ANTALYA)</code> alt ağı (AFYON · ANTALYA · BURDUR ·
+          ISPARTA · KARAMAN · KONYA · RTN_TAKIP). Türkiye'nin diğer bölgeleri (EGE, DOGU KARADENIZ,
+          GUNEY MARMARA, VDF_NET) <strong>listeye hiç girmez</strong>.<br>
+          📡 <strong>NMS'e istek ATMAZ</strong> — kasa listesi yerel anlık görüntüden okunur (oturum düşmez,
+          bağlantı gerekmez). Saha listenizle <strong style="color:#67e8f9;">eşleşen kasalar = sahaya bağlı</strong>;
+          eşleşmeyenler Akdeniz'de olup listenizde karşılığı olmayan kasalardır. Kodlarda sıfır farkı kapatılır
+          (saha <code>GL35_02416_…</code> ↔ kasa <code>2416-RTN…</code>). Bir sahada <strong>birden fazla kasa</strong> olabilir —
+          saha adının yanındaki sayı o sahadaki kasa adedidir.
+        </div>
+
+        <!-- Özet kartları -->
+        <div id="rtn-ozet" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.6rem;"></div>
+
+        <!-- Arama + filtre -->
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.6rem;">
+          <input id="rtn-search" type="text" oninput="rtnSearch(this.value)"
+                 placeholder="Kasa adı, saha, kod, cihaz, IP, ilçe ara..."
+                 style="flex:1; min-width:220px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                 border-radius:6px; padding:0.32rem 0.6rem; color:var(--text-primary); font-size:0.8rem;" />
+          <span id="rtn-filters" style="display:flex; gap:0.35rem; flex-wrap:wrap;"></span>
+        </div>
+        <div id="rtn-result-note" style="font-size:0.74rem; color:var(--text-secondary); margin-top:0.4rem;"></div>
+        <div id="rtn-table" style="overflow:auto; max-height:68vh; margin-top:0.5rem;"></div>
+
+        <!-- 🕸️ Grafik görünümü — aynı saha / aynı bölüm kümeleri (gerçek radyo linki DEĞİL) -->
+        <div id="rtn-graph-wrap" style="display:none; margin-top:0.5rem;">
+          <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+            <label style="font-size:0.74rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.3rem;">
+              Bölüm:
+              <select id="rtn-graph-section" onchange="rtnSetSection(this.value)"
+                      style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15);
+                      border-radius:6px; padding:0.2rem 0.4rem; color:var(--text-primary); font-size:0.74rem;"></select>
+            </label>
+            <label style="font-size:0.74rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.3rem;">
+              <input type="checkbox" id="rtn-graph-labels" onchange="rtnGraphDraw()" checked /> saha adları
+            </label>
+            <button class="btn secondary" id="rtn-links-btn" disabled
+                    onclick="rtnFetchLinks()"
+                    title="⛔ KAPATILDI (17.10.2026): doğrudan link komutu NMS oturumunu düşürdü (401 → login sayfası). Yerine PASİF yöntem geliyor: topoloji sayfasının kendi link isteği yakalanıp AYNISI tekrarlanacak."
+                    style="padding:0.25rem 0.6rem; font-size:0.72rem; opacity:0.55; cursor:not-allowed;
+                    background:rgba(148,163,184,0.10); border:1px solid rgba(148,163,184,0.35); color:#94a3b8;">🔗 Linkler (pasif yöntem hazırlanıyor)</button>
+            <button class="btn secondary" onclick="rtnGraphFit()" style="padding:0.25rem 0.6rem; font-size:0.72rem;">🎯 Sığdır</button>
+            <button class="btn secondary" onclick="rtnGraphZoom(1.25)" style="padding:0.25rem 0.6rem; font-size:0.72rem;">➕</button>
+            <button class="btn secondary" onclick="rtnGraphZoom(0.8)" style="padding:0.25rem 0.6rem; font-size:0.72rem;">➖</button>
+            <span id="rtn-graph-info" style="font-size:0.72rem; color:var(--text-secondary);"></span>
+          </div>
+          <canvas id="rtn-graph"
+                  style="width:100%; height:540px; display:block; margin-top:0.45rem; border-radius:8px;
+                  border:1px solid rgba(255,255,255,0.08); cursor:grab; touch-action:none;
+                  background:radial-gradient(circle at 30% 20%, rgba(34,211,238,0.07), rgba(2,6,23,0.55) 70%);"></canvas>
+          <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-top:0.35rem;">
+            <span id="rtn-graph-legend" style="font-size:0.7rem; color:var(--text-secondary);"></span>
+          </div>
+          <div id="rtn-graph-detail" style="display:none; margin-top:0.45rem; padding:0.5rem 0.7rem; border-radius:8px;
+               background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.10); font-size:0.78rem;"></div>
+        </div>
+      </section>
+      </div>
+    </main>
+
+    <!-- ATN ana sekmesi (yer tutucu — bağlantılar daha sonra) -->
+    <main id="master-atn" class="master-placeholder" style="display:none;">
+      <section class="card master-placeholder-card">
+        <div class="master-placeholder-icon">🔗</div>
+        <h2>ATN</h2>
+        <p>ATN iletim ağı (NMS 192.0.2.30) için alan hazır. Alarm ve cihaz bağlantıları sonraki adımda eklenecek.</p>
+      </section>
+    </main>
+
+    <!-- Bulk Pin Modal -->
+    <div id="bulk-pin-modal" class="modal-overlay" style="display: none;">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>📥 Toplu Saha Takip Ekle</h3>
+          <button class="close-btn" onclick="closeBulkPinModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-hint">Alarm ekranınızdan kopyaladığınız saha isimlerini/kodlarını aşağıya yapıştırın (Her satıra bir saha gelecek şekilde):</p>
+          <textarea id="bulk-pin-input" rows="10" placeholder="Örn:&#10;GL03_Y6551_IHSANIYE_AYAZINI_ECOSITE_OD_SAAC&#10;GL15_53321_CAVDIR_KOZAGAC_ECOSITE_OD"></textarea>
+          <div id="bulk-pin-status" class="bulk-status-msg"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn secondary" onclick="closeBulkPinModal()">İptal</button>
+          <button class="btn primary" onclick="processBulkPin()" style="background: #fbbf24; color: #000; border: none;">Takibe Ekle</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Note Modal -->
+    <div id="note-modal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 420px;">
+        <div class="modal-header">
+          <h3>📝 Saha Notu</h3>
+          <button class="close-btn" onclick="closeNoteModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-hint" id="note-modal-saha-name" style="font-weight:600; color: var(--text-primary); margin-bottom: 0.5rem;"></p>
+          <p class="modal-hint">İşaret / emoji seçin:</p>
+          <div class="flag-picker" id="flag-picker">
+            <button onclick="selectFlag('')" data-flag="">— Yok</button>
+            <button onclick="selectFlag('⚠️')" data-flag="⚠️">⚠️</button>
+            <button onclick="selectFlag('🔴')" data-flag="🔴">🔴</button>
+            <button onclick="selectFlag('🟡')" data-flag="🟡">🟡</button>
+            <button onclick="selectFlag('🟢')" data-flag="🟢">🟢</button>
+            <button onclick="selectFlag('📌')" data-flag="📌">📌</button>
+            <button onclick="selectFlag('💡')" data-flag="💡">💡</button>
+            <button onclick="selectFlag('✅')" data-flag="✅">✅</button>
+            <button onclick="selectFlag('❌')" data-flag="❌">❌</button>
+          </div>
+          <p class="modal-hint" style="margin-top: 0.75rem;">Not (isteğe bağlı):</p>
+          <textarea id="note-modal-input" rows="3" placeholder="Notunuzu buraya yazın..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn secondary" onclick="clearNote()">🗑️ Notu Sil</button>
+          <button class="btn secondary" onclick="closeNoteModal()">İptal</button>
+          <button class="btn primary" onclick="saveNote()" style="background: #c4b5fd; color: #000; border: none;">Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Manual Station Mapping Modal -->
+    <div id="manual-map-modal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 540px;">
+        <div class="modal-header">
+          <h3>🔗 Saha Manuel Eşleştirme</h3>
+          <button class="close-btn" onclick="closeManualMapModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-hint">Aşağıdaki canlı alarmı Excel listenizdeki doğru saha ile eşleştirin:</p>
+          <div style="background: rgba(255,255,255,0.06); padding: 0.6rem 0.8rem; border-radius: 8px; font-weight: 600; color: #fbbf24; font-size: 0.85rem;" id="manual-map-raw-name"></div>
+
+          <input type="text" id="manual-map-search" placeholder="Excel sahalarında ara (isim veya kod)..." oninput="filterManualMapList()" style="width: 100%; margin-top: 0.75rem; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 0.4rem 0.7rem; color: #fff; font-size: 0.85rem;" />
+
+          <div id="manual-map-list" style="max-height: 260px; overflow-y: auto; margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.35rem;"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn secondary" id="manual-map-clear-btn" onclick="clearManualMapping()" style="display:none; color: #f87171;">🗑️ Eşleştirmeyi Sıfırla</button>
+          <button class="btn secondary" onclick="closeManualMapModal()">Kapat</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Station Detail Drawer -->
+    <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()"></div>
+    <div class="station-drawer" id="station-drawer">
+      <div class="drawer-header">
+        <div style="display:flex; flex-direction:column; flex:1;">
+          <span style="font-size:0.72rem; color:#94a3b8; font-weight:700; text-transform:uppercase; letter-spacing:0.06em;">Saha Bilgileri</span>
+          <div class="drawer-saha-title" id="drawer-saha-name" oncontextmenu="siteCtxRoute(event, _drawerSaha)" title="Sağ tık: rapora giriş · Ctrl+sağ tık: MML komutu · Shift+sağ tık: Main Topology"></div>
+        </div>
+        <button class="drawer-board-btn" onclick="boardFetchForSite(_drawerSaha); closeDrawer();" title="Bu sahanın board raporunu tam ekran görsel sunum olarak aç">🏗️ Board Sunumu</button>
+        <button class="drawer-close-btn" onclick="closeDrawer()" title="Kapat">×</button>
+      </div>
+      <div class="drawer-body">
+        <!-- Base fields form -->
+        <div class="drawer-form-grid">
+          <div class="drawer-field-item">
+            <label class="drawer-field-label">Şehir (İl)</label>
+            <input class="drawer-input" id="dp-il" data-base-col="il" oninput="onDrawerInput(this)" />
+          </div>
+          <div class="drawer-field-item">
+            <label class="drawer-field-label">İlçe</label>
+            <input class="drawer-input" id="dp-ilce" data-base-col="ilce" oninput="onDrawerInput(this)" />
+          </div>
+          <div class="drawer-field-item full-width">
+            <label class="drawer-field-label">Mahalle</label>
+            <input class="drawer-input" id="dp-mahalle" data-base-col="mahalle" oninput="onDrawerInput(this)" />
+          </div>
+        </div>
+
+        <!-- Outage status info box -->
+        <div class="drawer-outage-box ok" id="drawer-outage-box">
+          <div style="font-weight:600; color:#34d399;">✔️ Aktif kesinti veya arıza yok</div>
+        </div>
+
+        <!-- Additional Excel columns & custom data -->
+        <div id="drawer-extra-wrap" style="display:none;">
+          <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; color:#94a3b8; letter-spacing:0.05em; margin-bottom:0.6rem; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:0.4rem;">
+            📋 Diğer Excel Bilgileri
+          </div>
+          <div class="drawer-form-grid" id="drawer-extra-grid"></div>
+
+          <!-- Location / Maps Sharing Card (Under Coordinates) -->
+          <div class="drawer-location-card" id="drawer-location-card" style="margin-top:1rem; margin-bottom:0.5rem;">
+            <div class="location-header">
+              <span class="location-title">📍 Saha Konumu (Google Maps)</span>
+              <span class="location-coord-text" id="drawer-coord-display">-</span>
+            </div>
+            <div class="location-actions">
+              <button class="btn-location btn-copy-link" id="drawer-copy-map-btn" onclick="copyStationLocationLink()" title="Google Maps linkini panoya kopyalar">
+                📋 Konum Linkini Kopyala
+              </button>
+              <button class="btn-location btn-open-map" id="drawer-open-map-btn" onclick="openStationInMaps()" title="Doğrudan tarayıcıda haritada açar">
+                🗺️ Haritada Aç
+              </button>
+              <button class="btn-location btn-arvento" id="drawer-arvento-btn" onclick="openArventoIntegration()" title="Arvento Araç Takip Entegrasyonu">
+                🚚 Arvento'da Aç
+              </button>
+            </div>
+            <!-- DCNMS Buttons Container (supports 1, 2 or more DCNMS links) -->
+            <div id="drawer-dcnms-row" style="display:none; margin-top:0.5rem; flex-direction:column; gap:0.4rem;">
+            </div>
+            <div class="location-copy-toast" id="drawer-copy-toast" style="display:none;">
+              ✅ Google Maps linki panoya kopyalandı!
+            </div>
+          </div>
+        </div>
+
+        <!-- OMC Report Card in Drawer -->
+        <div class="drawer-omc-card" id="drawer-omc-card">
+          <div class="omc-card-header">
+            <span class="omc-card-title">📑 OMC Raporu</span>
+            <div style="display:flex; align-items:center; gap:0.4rem;">
+              <button class="btn-omc-cikis" id="drawer-btn-cikis" onclick="triggerCikisGirFromDrawer()" title="Sahadan çıkış zamanını (Müdahale Tarih & Saati) en son kayda işle ve kaydı kapat">
+                🚪 Çıkış Gir
+              </button>
+              <button class="btn-omc-enter" onclick="mmlOpenFor(_drawerSaha)" title="Bu sahaya MML komutu çalıştır (ör. DSP UPEU)">
+                🛠️ MML
+              </button>
+              <button class="btn-omc-enter" onclick="openOmcEntryModal()" title="Bu saha için OMC raporuna yeni kayıt ekle">
+                📝 Rapora Gir
+              </button>
+            </div>
+          </div>
+          
+          <!-- Running Generator Alert in Drawer -->
+          <div id="drawer-running-gen-alert" style="display:none; margin-bottom:0.75rem; padding:0.6rem 0.8rem; background:rgba(245,158,11,0.15); border:1px solid rgba(245,158,11,0.4); border-radius:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:700; color:#fbbf24; font-size:0.8rem;">⚡ Bu Sahada Çalışan Jeneratör Var!</div>
+                <div id="drawer-running-gen-info" style="font-size:0.74rem; color:#cbd5e1; margin-top:0.15rem;"></div>
+              </div>
+              <button class="btn btn-sm" id="drawer-stop-gen-btn" onclick="triggerStopGeneratorFromDrawer()" style="background:linear-gradient(135deg,#dc2626,#ef4444); color:#fff; border:none; padding:0.35rem 0.75rem; font-weight:700; border-radius:6px; cursor:pointer; font-size:0.75rem; white-space:nowrap;">
+                🛑 Jeneratörü Durdur
+              </button>
+            </div>
+          </div>
+
+          <div class="omc-history-wrap">
+            <div class="omc-history-subhead">
+              <span>📋 Saha Rapor Geçmişi (Kim, Ne Zaman, Ne Yaptı)</span>
+              <span id="drawer-omc-count" class="omc-count-badge">0 Kayıt</span>
+            </div>
+            <div id="drawer-omc-history-list" class="omc-history-list">
+              <div class="omc-empty-msg">Bu saha için henüz rapor kaydı girilmemiş.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Fixed Action Footer -->
+      <div class="drawer-action-footer">
+        <span style="font-size:0.78rem; color:#94a3b8;">Değişiklikleri Excel dosyasına işlemek için tıklayın:</span>
+        <div style="display:flex; gap:0.5rem;">
+          <button class="btn secondary btn-sm" onclick="closeDrawer()" style="padding:0.4rem 0.8rem; font-size:0.82rem;">İptal</button>
+          <button id="drawer-save-btn" class="btn primary btn-sm" onclick="saveDrawerChanges()" style="padding:0.45rem 1rem; font-size:0.83rem; background:#3b82f6; color:#fff; border:none; border-radius:6px; font-weight:600;">💾 Excel'i Güncelle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MML Onay Modalı -->
+  <div id="mml-confirm-modal" class="modal-overlay" style="display:none; z-index:1200;">
+    <div class="modal-content" style="max-width: 640px; width: 95%;">
+      <div class="modal-header">
+        <h3>🛠️ MML Komutu Çalıştır</h3>
+        <button class="close-btn" onclick="mmlCloseConfirm()">×</button>
+      </div>
+      <div class="modal-body" style="padding:1.1rem;">
+        <div id="mml-confirm-body" style="font-size:0.85rem; color:var(--text-primary); line-height:1.55;"></div>
+        <div id="mml-confirm-risk" style="display:none; margin-top:0.7rem; padding:0.6rem 0.8rem;
+             background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); border-radius:8px; color:#fca5a5; font-size:0.8rem;"></div>
+        <div class="modal-footer" style="margin-top:1rem; display:flex; justify-content:flex-end; gap:0.5rem;">
+          <button class="btn secondary" onclick="mmlCloseConfirm()">Vazgeç</button>
+          <button class="btn primary" id="mml-confirm-run-btn" onclick="mmlConfirmRun()"
+                  style="background:linear-gradient(135deg,#7c3aed,#a855f7); color:#fff;">▶️ Onayla ve Çalıştır</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OMC Entry Modal -->
+  <div id="omc-entry-modal" class="modal-overlay" style="display:none; z-index:1100;">
+    <div class="modal-content" style="max-width: 680px; width: 95%;">
+      <div class="modal-header">
+        <h3>📝 OMC Raporuna Kayıt Gir</h3>
+        <button class="close-btn" onclick="closeOmcEntryModal()">×</button>
+      </div>
+      <div class="modal-body" style="max-height: 75vh; overflow-y: auto; padding: 1.2rem;">
+        <div id="omc-file-warning" style="display:none; margin-bottom:1rem; padding:0.6rem 0.8rem; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); border-radius:8px; color:#fca5a5; font-size:0.8rem;">
+          ⚠️ <strong>OMC Rapor Excel dosyası seçilmedi!</strong> Kaydetmeden önce lütfen üst bardan veya <button class="btn secondary btn-sm" onclick="browseOmcReport()" style="padding:0.2rem 0.5rem; font-size:0.75rem;">📂 Dosya Seç</button> ile dosyanızı belirleyin.
+        </div>
+
+        <!-- Running Generator Alert in Modal -->
+        <div id="modal-running-gen-banner" style="display:none; margin-bottom:1rem; padding:0.7rem 0.9rem; background:rgba(245,158,11,0.18); border:1px solid rgba(245,158,11,0.45); border-radius:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <div>
+              <strong style="color:#fbbf24; font-size:0.85rem;">⚡ Bu Sahada Çalışan Jeneratör Mevcut!</strong>
+              <div id="modal-running-gen-desc" style="font-size:0.76rem; color:#cbd5e1; margin-top:0.2rem;"></div>
+            </div>
+            <button type="button" class="btn btn-sm" id="modal-stop-gen-btn" onclick="stopGeneratorFromModal()" style="background:linear-gradient(135deg,#dc2626,#ef4444); color:#fff; border:none; padding:0.4rem 0.85rem; font-weight:700; border-radius:6px; cursor:pointer; font-size:0.78rem; box-shadow:0 2px 4px rgba(220,38,38,0.3); white-space:nowrap;">
+              🛑 Jeneratörü Şimdi Durdur
+            </button>
+          </div>
+        </div>
+
+        <!-- Basic Info Grid -->
+        <div class="omc-form-grid">
+          <div class="omc-form-group">
+            <label>İl</label>
+            <input type="text" id="omc-form-il" class="drawer-input" readonly style="background:rgba(255,255,255,0.04); color:#cbd5e1;" />
+          </div>
+          <div class="omc-form-group">
+            <label>Saha Adı (Site Name)</label>
+            <input type="text" id="omc-form-saha" class="drawer-input" readonly style="background:rgba(255,255,255,0.04); color:#38bdf8; font-weight:700;" />
+          </div>
+          <div class="omc-form-group">
+            <label>OMC Nöbetçisi</label>
+            <input type="text" id="omc-form-nobetci" class="drawer-input" list="omc-guard-datalist" onchange="onOmcGuardChange(this.value)" placeholder="Nöbetçi..." />
+          </div>
+          <div class="omc-form-group">
+            <label>Alarm Tipi / Durum</label>
+            <input type="text" id="omc-form-alarm-tipi" class="drawer-input" value="KAPI AÇIK" />
+          </div>
+        </div>
+
+        <!-- Dates & Times Grid -->
+        <div class="omc-section-title">⏱️ Tarih ve Saat Bilgileri</div>
+        <div style="font-size:0.72rem; color:#94a3b8; margin:-0.2rem 0 0.6rem;">
+          💡 <em>Klavye: tarih alanında <strong>Ctrl+.</strong> (veya Ctrl+;) bugünün tarihini, saat alanında <strong>Ctrl+Shift+,</strong> (veya Ctrl+Shift+;) şu anki saati yazar. Excel'e değer gerçek tarih/saat olarak gider (<code>gg.aa.yyyy</code> · <code>ss:dd</code>), yani Ctrl+; ile elle girdiğiniz hücreyle aynı tipte olur.</em>
+        </div>
+        <div class="omc-form-grid three-col">
+          <div class="omc-form-group">
+            <label>Alarm Tarihi / Saati</label>
+            <div style="display:flex; gap:0.4rem;">
+              <input type="text" id="omc-form-alarm-tar" class="drawer-input" placeholder="08.09.2026" style="flex:1.2;" />
+              <input type="text" id="omc-form-alarm-saat" class="drawer-input" placeholder="02:49" style="flex:0.8;" />
+            </div>
+          </div>
+          <div class="omc-form-group">
+            <label>Bildirim Tarihi / Saati</label>
+            <div style="display:flex; gap:0.4rem;">
+              <input type="text" id="omc-form-bildirim-tar" class="drawer-input" placeholder="08.09.2026" style="flex:1.2;" />
+              <input type="text" id="omc-form-bildirim-saat" class="drawer-input" placeholder="02:49" style="flex:0.8;" />
+            </div>
+          </div>
+          <div class="omc-form-group">
+            <label>Müdahale Tarihi / Saati</label>
+            <div style="display:flex; gap:0.4rem;">
+              <input type="text" id="omc-form-mudahale-tar" class="drawer-input" placeholder="08.09.2026" style="flex:1.2;" />
+              <input type="text" id="omc-form-mudahale-saat" class="drawer-input" placeholder="02:55" style="flex:0.8;" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Personnel & Action Autocomplete -->
+        <div class="omc-section-title">👤 Personel ve İşlem Açıklaması</div>
+        <div class="omc-form-group" style="margin-bottom:0.8rem;">
+          <label>Personel (Giriş Yapan / Ekip)</label>
+          <input type="text" id="omc-form-personel" class="drawer-input" list="omc-personnel-datalist" placeholder="Personel adını yazın veya geçmişten seçin..." autocomplete="off" />
+          <datalist id="omc-personnel-datalist"></datalist>
+        </div>
+
+        <div class="omc-form-group" style="margin-bottom:0.8rem;">
+          <label>Yapılan İşlem Açıklama</label>
+          <input type="text" id="omc-form-aciklama" class="drawer-input" list="omc-action-datalist" placeholder="Örn: JENERATÖR BAĞLANDI veya SAHA KONTROL..." autocomplete="off" oninput="onOmcAciklamaChange(this.value)" onchange="onOmcAciklamaChange(this.value)" />
+          <datalist id="omc-action-datalist"></datalist>
+          <div id="omc-mudahale-hint" style="display:none; font-size:0.75rem; color:#38bdf8; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.25); border-radius:6px; padding:0.3rem 0.5rem; margin-top:0.3rem;"></div>
+          <div style="font-size:0.72rem; color:#94a3b8; margin-top:0.3rem;">
+            💡 <em>Geçmişte girilen işlemler otomatik önerilir (örn: "jen" yazınca seçenekler listelenir). Jeneratör bağlandı yazıldığında müdahale saati otomatik +10 dk sonrasına ayarlanır.</em>
+          </div>
+        </div>
+
+        <!-- Generator (Jeneratör) Collapsible -->
+        <details class="omc-generator-details" style="margin-top:1rem; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:0.6rem 0.8rem;">
+          <summary style="cursor:pointer; font-size:0.82rem; font-weight:600; color:#fbbf24;">⚡ Jeneratör Bilgileri (İsteğe Bağlı)</summary>
+          <div class="omc-form-grid" style="margin-top:0.8rem;">
+            <div class="omc-form-group">
+              <label>J Start Tarihi / Saati</label>
+              <div style="display:flex; gap:0.4rem;">
+                <input type="text" id="omc-form-j-start-tar" class="drawer-input" placeholder="08.09.2026" style="flex:1.2;" />
+                <input type="text" id="omc-form-j-start-saat" class="drawer-input" placeholder="02:49" style="flex:0.8;" />
+              </div>
+            </div>
+            <div class="omc-form-group">
+              <label>J Stop Tarihi / Saati</label>
+              <div style="display:flex; gap:0.4rem;">
+                <input type="text" id="omc-form-j-stop-tar" class="drawer-input" placeholder="08.09.2026" style="flex:1.2;" />
+                <input type="text" id="omc-form-j-stop-saat" class="drawer-input" placeholder="06:30" style="flex:0.8;" />
+              </div>
+            </div>
+            <div class="omc-form-group">
+              <label>J Seri No</label>
+              <input type="text" id="omc-form-j-seri" class="drawer-input" placeholder="Varsa jeneratör seri no..." />
+            </div>
+            <div class="omc-form-group">
+              <label>Envanter (ENV)</label>
+              <input type="text" id="omc-form-env" class="drawer-input" placeholder="Varsa envanter bilgisi..." />
+            </div>
+          </div>
+        </details>
+
+        <div id="omc-form-status" style="display:none; margin-top:0.8rem; font-size:0.8rem; padding:0.5rem 0.75rem; border-radius:6px;"></div>
+      </div>
+
+      <div class="modal-footer" style="padding:0.9rem 1.2rem; display:flex; justify-content:flex-end; gap:0.6rem;">
+        <button class="btn secondary" onclick="closeOmcEntryModal()">İptal</button>
+        <button id="omc-save-submit-btn" class="btn primary" onclick="submitOmcReportEntry()" style="background:linear-gradient(135deg,#059669,#10b981); color:#fff; font-weight:600; padding:0.45rem 1.2rem;">
+          💾 Rapora Ekle (Excel'e Yaz)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Tablo ve Sütun Ayarları) -->
+  <div id="settings-modal" class="modal-overlay" style="display:none; z-index:1150;">
+    <div class="modal-content" style="max-width: 560px; width: 94%;">
+      <div class="modal-header">
+        <h3>⚙️ Ayarlar — Görünüm, Sekmeler, Sütunlar ve Bot</h3>
+        <button class="close-btn" onclick="closeSettingsModal()">×</button>
+      </div>
+      <div class="modal-body" style="padding: 1.2rem; max-height: 76vh; overflow-y: auto;">
+        <p class="modal-hint" style="margin-bottom:0.75rem;">
+          Tabloda hangi sütunların gösterilip gizleneceğini buradan belirleyebilirsiniz. Tercihleriniz otomatik kaydedilir.
+        </p>
+        
+        <div class="settings-group-title">🎨 Görünüm</div>
+        <div class="theme-grid">
+          <button type="button" class="theme-card" data-pick-theme="gece" onclick="themeSet('gece')">
+            <span class="theme-swatch" style="--sw1:#0f172a; --sw2:#1e293b; --sw3:#3b82f6"></span>
+            <b>🌌 Gece Mavisi</b><small>Varsayılan</small>
+          </button>
+          <button type="button" class="theme-card" data-pick-theme="akdeniz" onclick="themeSet('akdeniz')">
+            <span class="theme-swatch" style="--sw1:#061923; --sw2:#0b3344; --sw3:#14b8a6"></span>
+            <b>🌊 Akdeniz</b><small>Koyu turkuaz</small>
+          </button>
+          <button type="button" class="theme-card" data-pick-theme="grafit" onclick="themeSet('grafit')">
+            <span class="theme-swatch" style="--sw1:#111315; --sw2:#26292e; --sw3:#9ca3af"></span>
+            <b>🪨 Grafit</b><small>Nötr koyu gri</small>
+          </button>
+          <button type="button" class="theme-card" data-pick-theme="oled" onclick="themeSet('oled')">
+            <span class="theme-swatch" style="--sw1:#000000; --sw2:#0c0c0e; --sw3:#e5e7eb"></span>
+            <b>⚫ OLED Siyah</b><small>Gece vardiyası, düşük ışık</small>
+          </button>
+          <button type="button" class="theme-card" data-pick-theme="gunduz" onclick="themeSet('gunduz')">
+            <span class="theme-swatch" style="--sw1:#eef2f7; --sw2:#ffffff; --sw3:#3b82f6"></span>
+            <b>☀️ Gündüz</b><small>Açık tema, aydınlık ofis</small>
+          </button>
+        </div>
+        <div class="settings-row">
+          <span class="settings-row-label">Vurgu rengi</span>
+          <div class="accent-row">
+            <button type="button" class="accent-dot" data-pick-accent="mavi" style="--dot:#3b82f6" title="Mavi (varsayılan)" onclick="themeSetAccent('mavi')"></button>
+            <button type="button" class="accent-dot" data-pick-accent="turkuaz" style="--dot:#0891b2" title="Turkuaz" onclick="themeSetAccent('turkuaz')"></button>
+            <button type="button" class="accent-dot" data-pick-accent="mor" style="--dot:#7c3aed" title="Mor" onclick="themeSetAccent('mor')"></button>
+            <button type="button" class="accent-dot" data-pick-accent="yesil" style="--dot:#059669" title="Yeşil" onclick="themeSetAccent('yesil')"></button>
+            <button type="button" class="accent-dot" data-pick-accent="turuncu" style="--dot:#ea580c" title="Turuncu" onclick="themeSetAccent('turuncu')"></button>
+            <button type="button" class="accent-dot" data-pick-accent="pembe" style="--dot:#db2777" title="Pembe" onclick="themeSetAccent('pembe')"></button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <span class="settings-row-label">Yoğunluk</span>
+          <div class="seg">
+            <button type="button" data-pick-density="genis" onclick="themeSetDensity('genis')" title="Daha ferah satırlar">Geniş</button>
+            <button type="button" data-pick-density="normal" onclick="themeSetDensity('normal')">Normal</button>
+            <button type="button" data-pick-density="siki" onclick="themeSetDensity('siki')" title="Ekrana daha çok satır sığar">Sıkı</button>
+          </div>
+        </div>
+        <label class="settings-checkbox-item" style="margin:0.35rem 0;">
+          <input type="checkbox" id="theme-perf" onchange="themeSetPerf(this.checked)" />
+          <span>⚡ Performans modu — arka plan bulanıklığı ve geçiş efektleri kapalı (daha akıcı)</span>
+        </label>
+        <div class="theme-actions">
+          <button type="button" class="btn secondary" onclick="themeReset()" style="padding:0.3rem 0.7rem; font-size:0.74rem;">↺ Görünümü varsayılana döndür</button>
+        </div>
+
+        <div class="settings-group-title">👁️ Gösterilecek Sütunlar</div>
+        <div class="settings-col-grid" id="settings-columns-container">
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-tip" checked onchange="toggleColumnSetting('tip', this.checked)" />
+            <span>🔘 Tip / Durum</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-saha" checked onchange="toggleColumnSetting('saha', this.checked)" />
+            <span>🏷️ Saha Adı</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-il" checked onchange="toggleColumnSetting('il', this.checked)" />
+            <span>🏙️ İl</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-ilce" checked onchange="toggleColumnSetting('ilce', this.checked)" />
+            <span>📍 İlçe</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-mahalle" checked onchange="toggleColumnSetting('mahalle', this.checked)" />
+            <span>🏘️ Mahalle</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-tarih" checked onchange="toggleColumnSetting('tarih', this.checked)" />
+            <span>📅 Tarih</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-saat" checked onchange="toggleColumnSetting('saat', this.checked)" />
+            <span>⏱️ Saat Aralığı</span>
+          </label>
+          <label class="settings-checkbox-item">
+            <input type="checkbox" id="set-col-neden" checked onchange="toggleColumnSetting('neden', this.checked)" />
+            <span>📝 Neden / İşlem</span>
+          </label>
+          <label class="settings-checkbox-item" style="grid-column: span 2;">
+            <input type="checkbox" id="set-col-extra" checked onchange="toggleColumnSetting('extra', this.checked)" />
+            <span>📋 Excel Ek Bilgileri (tümü — aşağıdaki listeden tek tek de seçebilirsiniz)</span>
+          </label>
+        </div>
+
+        <div class="settings-group-title" style="margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">📋 Saha Listesi Sütunları (Excel'den — tek tek)</div>
+        <p class="modal-hint" style="margin-bottom:0.6rem; font-size:0.75rem;">
+          Saha listesi Excel'inizdeki <strong>her sütun</strong> aşağıda ayrı ayrı listelenir; istediğinizi açıp kapatabilirsiniz (ör. DCNMS açık, Link kapalı).
+        </p>
+        <div class="settings-col-grid" id="settings-extra-cols-container"></div>
+        <div id="settings-extra-cols-hint" style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.5rem; line-height:1.4;">
+          ℹ️ Saha listesi Excel'i yüklenince o dosyadaki sütunlar burada listelenir.
+        </div>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.6rem;">
+          <button class="btn secondary btn-sm" onclick="setAllExtraColumns(true)" style="font-size:0.76rem;">✅ Tümünü göster</button>
+          <button class="btn secondary btn-sm" onclick="setAllExtraColumns(false)" style="font-size:0.76rem;">🚫 Tümünü gizle</button>
+          <button class="btn secondary btn-sm" onclick="resetExtraColumnSettings()" style="font-size:0.76rem;">↺ Sıfırla</button>
+        </div>
+
+        <div class="settings-group-title" style="margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">🧭 Sütun Sırası (tablo · ▲▼ ile değiştir)</div>
+        <p class="modal-hint" style="margin-bottom:0.6rem; font-size:0.75rem;">
+          Tablodaki sütunların soldan sağa sırasını değiştirin. Başlıkları fareyle <strong>sürükleyerek</strong> de taşıyabilirsiniz.
+        </p>
+        <div id="settings-column-order-container" style="display:flex; flex-direction:column; gap:0.35rem;"></div>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.6rem;">
+          <button class="btn secondary btn-sm" onclick="resetColumnOrder()" style="font-size:0.76rem;">↺ Sütun sırasını sıfırla</button>
+        </div>
+
+        <div class="settings-group-title" style="margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">🗂️ Sekmeler (sıra değiştir · göster/gizle)</div>
+        <p class="modal-hint" style="margin-bottom:0.6rem; font-size:0.75rem;">
+          ▲▼ ile sekmelerin yerini değiştirin, kullanmadıklarınızın işaretini kaldırın. Tercihleriniz otomatik kaydedilir.
+        </p>
+        <div id="settings-tabs-container" style="display:flex; flex-direction:column; gap:0.35rem;"></div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center; margin-top:0.6rem;">
+          <label class="settings-checkbox-item" style="gap:0.45rem; flex:1 1 260px;">
+            <span style="white-space:nowrap;">Saha listesi yüklenince açılacak sekme:</span>
+            <select id="settings-default-tab" class="drawer-input" style="flex:1 1 auto; min-width:130px; font-size:0.78rem;" onchange="setDefaultTab(this.value)"></select>
+          </label>
+          <button class="btn secondary btn-sm" onclick="resetTabSettings()" style="font-size:0.76rem;">↺ Sekme sırasını sıfırla</button>
+        </div>
+
+        <div class="settings-group-title" style="margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">🔐 OSSFace Girişi (M2000 / iMaster)</div>
+        <div style="display:flex; flex-direction:column; gap:0.5rem;">
+          <input type="text" id="oss-username" class="drawer-input" placeholder="Kullanıcı adı" autocomplete="off" spellcheck="false" />
+          <input type="password" id="oss-password" class="drawer-input" placeholder="Şifre" autocomplete="new-password" />
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button class="btn primary btn-sm" id="oss-save-btn" onclick="saveOssCredentials()" style="font-size:0.78rem;">💾 Kaydet</button>
+            <button class="btn secondary btn-sm" onclick="clearOssCredentials()" style="font-size:0.78rem;">🗑️ Kayıtlı bilgiyi sil</button>
+          </div>
+          <div id="oss-cred-status" style="font-size:0.76rem; color:var(--text-secondary); white-space:pre-line; line-height:1.4;">—</div>
+          <div style="font-size:0.72rem; color:var(--text-secondary); line-height:1.4;">
+            Şifre bu bilgisayarda Windows hesabınıza bağlı olarak <strong>şifreli</strong> saklanır (düz metin yazılmaz, başka bilgisayarda açılamaz).
+            Şifre değişince buraya yenisini yazıp Kaydet'e basın; yalnız kullanıcı adını değiştirirken şifre alanını boş bırakabilirsiniz.
+            Girişte telefona gelen SMS kodu her seferinde sizden istenir.
+          </div>
+
+          <div style="margin-top:0.7rem; border-top:1px dashed rgba(255,255,255,0.1); padding-top:0.7rem;">
+            <div style="font-size:0.78rem; color:var(--text-primary); margin-bottom:0.4rem;">🔓 Tarayıcısız giriş <span style="color:var(--text-secondary);">(deneysel — Chrome gerekmez)</span></div>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+              <button class="btn primary btn-sm" id="oss-login-btn" onclick="ossLoginBegin()" style="font-size:0.78rem;">🔓 Giriş yap</button>
+              <input type="text" id="oss-sms-code" class="drawer-input" inputmode="numeric" maxlength="6" placeholder="SMS kodu" style="width:7rem; display:none;" />
+              <button class="btn primary btn-sm" id="oss-sms-verify-btn" onclick="ossLoginVerify()" style="font-size:0.78rem; display:none;">Doğrula</button>
+              <button class="btn secondary btn-sm" id="oss-sms-resend-btn" onclick="ossLoginResend()" style="font-size:0.78rem; display:none;">Kodu tekrar gönder</button>
+              <button class="btn secondary btn-sm" id="oss-logout-btn" onclick="ossLogout()" style="font-size:0.78rem; display:none;">Çıkış</button>
+            </div>
+            <div id="oss-login-status" style="font-size:0.76rem; color:var(--text-secondary); white-space:pre-line; line-height:1.4; margin-top:0.4rem;">—</div>
+            <div style="font-size:0.72rem; color:var(--text-secondary); line-height:1.4; margin-top:0.3rem;">
+              Giriş yap'a basınca uygulama kayıtlı kullanıcı adı ve şifreyle oturumu başlatır, telefonunuza SMS kodu gelir; kodu yazıp Doğrula'ya basın. Tarayıcı açılmaz. (Veri çekme bu oturuma bir sonraki adımda bağlanacak.)
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group-title" style="margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">📨 Telegram Bot (Mains &amp; Planlı Kesinti)</div>
+        <div style="display:flex; flex-direction:column; gap:0.5rem;">
+          <label class="settings-checkbox-item" style="justify-content:flex-start;">
+            <input type="checkbox" id="tg-enabled" />
+            <span>Botu etkinleştir (uygulama açıkken çalışır)</span>
+          </label>
+          <input type="password" id="tg-token" class="drawer-input" placeholder="Bot token — BotFather'dan alınır: 123456789:AA..." autocomplete="off" />
+          <input type="text" id="tg-allowed" class="drawer-input" placeholder="İzinli sohbet kimlikleri (ör: 123456789, 987654321 — boş = herkes)" />
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button class="btn primary btn-sm" id="tg-save-btn" onclick="saveTelegramSettings()" style="font-size:0.78rem;">💾 Kaydet &amp; Başlat</button>
+            <button class="btn secondary btn-sm" onclick="testTelegramMessage()" style="font-size:0.78rem;">📤 Test Mesajı</button>
+            <button class="btn secondary btn-sm" onclick="refreshTelegramStatus()" style="font-size:0.78rem;">🔄 Durum</button>
+          </div>
+          <div id="tg-status" style="font-size:0.76rem; color:var(--text-secondary); white-space:pre-line; line-height:1.4;">—</div>
+          <div style="font-size:0.72rem; color:var(--text-secondary); line-height:1.4;">
+            Bota yazılacaklar: <code>mains</code> · <code>antalya 12.10.2026</code> · <code>yarın manavgat</code> · <code>cuma konya</code> · <code>jeneratör</code> · <code>omc</code>
+            · sesli not (🎙️ ses kaydı bırak) · <code>evet</code> / <code>hayır</code>
+          </div>
+
+          <div class="settings-group-title" style="margin-top:0.8rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.9rem;">🎙️ Sesli Not → OMC Raporu</div>
+          <label class="settings-checkbox-item" style="justify-content:flex-start;">
+            <input type="checkbox" id="tg-stt-enabled" />
+            <span>Sesli notları metne çevir (yerel Whisper — ücretsiz, çevrimdışı)</span>
+          </label>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+            <select id="tg-stt-model" class="drawer-input" style="flex:0 0 130px; font-size:0.78rem;">
+              <option value="tiny">tiny (en hızlı)</option>
+              <option value="base">base</option>
+              <option value="small" selected>small (önerilen)</option>
+              <option value="medium">medium (daha doğru)</option>
+              <option value="large-v3">large-v3 (en doğru)</option>
+            </select>
+            <input type="text" id="tg-stt-language" class="drawer-input" style="flex:0 0 90px; font-size:0.78rem;" placeholder="dil: tr" />
+            <input type="text" id="tg-voice-dir" class="drawer-input" style="flex:1 1 200px; font-size:0.78rem;" placeholder="Ses klasörü (boş = uygulama klasörü/voice_notes)" />
+          </div>
+          <label class="settings-checkbox-item" style="justify-content:flex-start;">
+            <input type="checkbox" id="tg-voice-confirm" />
+            <span>Rapora yazmadan önce onay iste ("evet" yazınca yazılır)</span>
+          </label>
+          <div id="tg-voice-status" style="font-size:0.76rem; color:var(--text-secondary); white-space:pre-line; line-height:1.4;">—</div>
+          <div style="font-size:0.72rem; color:var(--text-secondary); line-height:1.4;">
+            Bota 🎙️ ses kaydı bırak: “kayıt <em>B07_V1642</em>, ekip <em>kemal</em>, çalışma <em>jeneratör bağlandı</em>”.
+            (“kayıt” sözcüğünden sonra saha kodu/ismi, “ekip”ten sonra ekip adı, “çalışma”dan sonra yapılan işlem gelir; “<em>manavgat oymapınar</em> sahası, <em>kemal</em> ekibi, <em>bakım</em>” biçimi de anlaşılır.)
+            Metne çevrilir, sahası listeden bulunur ve onayınla OMC raporuna <strong>yeni satır</strong> olarak yazılır (Saha + Ekip + İşlem).
+            Aynı cümleyi yazıyla da yazabilirsin. Model dosyaları klasörü: <code id="tg-voice-models">models</code>.
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:1.2rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.8rem;">
+          <button class="btn secondary btn-sm" onclick="resetColumnSettings()" style="font-size:0.78rem;">↺ Sütun seçimini sıfırla</button>
+          <button class="btn secondary btn-sm" onclick="resetColumnWidths()" style="font-size:0.78rem;">↔ Sütun genişliklerini sıfırla</button>
+          <button class="btn primary btn-sm" onclick="closeSettingsModal()" style="font-size:0.78rem; padding:0.4rem 1rem;">Tamam</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="floating-toast"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

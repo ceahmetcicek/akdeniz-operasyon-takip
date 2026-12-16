@@ -1,0 +1,79 @@
+__pycache__/
+*.pyc
+.freebuff/
+
+# Uygulamanın yerel/kişisel ayar dosyası (kullanıcı yolu ve isim içerir)
+omc_config.json
+
+# Telegram bot token'ı içerir — asla commit edilmez
+telegram_config.json
+
+# Arayüz tercihlerinin disk yedeği (sekme/sütun/sıralama ayarları, kullanıcıya özel)
+user_settings.json
+user_settings.json.tmp
+
+# Üretilen önbellek verisi (AEDAŞ trafo lokasyonları)
+aedas_location_cache.json
+
+# Canlı kaynak bağlantı geçmişi (bu makinedeki gerçek bağlanma/kopma kayıtları)
+live_sources_history.json
+live_sources_history.json.tmp
+
+# Board raporu indeks disk önbelleği (board_parser.save_report_index)
+board_index_*.idx
+board_index_*.idx.tmp
+
+# Gerçek board envanter dışa aktarımı (örnek fixture değil, ~71 MB kullanıcı verisi)
+Inventory_Board_*.csv
+
+# Sohbet ekleri ve yerel test/IDE önbellekleri
+.cloud-attachments/
+.pytest_cache/
+.venv/
+Thumbs.db
+.DS_Store
+
+# Excel kilip dosyaları ve üretilen/aktarılan Excel dosyaları
+~$*
+*.xlsx
+*.xls
+
+# Sesli not kayıtları (ses dosyaları + index.jsonl) ve yerel Whisper modeli
+voice_notes/
+models/
+_voice_src.wav
+
+# OSSFace giriş bilgileri (şifre DPAPI ile şifreli, yine de asla paylaşılmaz)
+oss_credentials.json
+oss_credentials.json.tmp
+
+# VDI hedef penceresi (hwnd/konum — makineye özel)
+vdi_config.json
+vdi_config.json.tmp
+
+# Gunlukler, probe ciktilari, arsiv
+logs/
+_loginjs/
+_probe_*.json
+_archive/
+
+# Kesinti bölgesi (mahalle sınırı) önbelleği
+outage_area_geocache.json
+outage_area_geocache.json.tmp
+
+# Görünüm tercihleri (açılışta api_app yazar)
+ui_prefs.js
+ui_prefs.js.tmp
+
+# --- Herkese açık vitrin reposu kuralları ---
+# Gerçek saha / şebeke verisi bu repoya GİRMEZ. bench/ ve testdata/ altındaki
+# dosyalar yalnız tools/make_demo_data.py ve test_match_equiv.py --capture-* çıktısıdır.
+*.kml
+*.kmz
+*.oga
+*.csv
+bench/rtn_nes_prev.json
+bench/rtn_topo_catalog.json
+_capc_*.json
+# Demo saha listesi (uydurma veri) istisnadır
+!demo/Demo_Saha_Listesi.xlsx

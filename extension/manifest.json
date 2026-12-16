@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Akdeniz Operasyon Köprüsü",
+  "version": "1.0.0",
+  "description": "Akdeniz Operasyon Takip uygulamasına normal Chrome'daki OSSFace / RTN / Arvento sekmelerinden canlı veri aktarır. Yalnız bu bilgisayardaki uygulamayla (127.0.0.1) konuşur.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "scripting", "alarms", "storage", "debugger"],
+  "host_permissions": [
+    "https://192.0.2.10/*",
+    "https://192.0.2.20/*",
+    "https://192.0.2.30/*",
+    "https://*.arvento.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Akdeniz Operasyon Köprüsü", "default_popup": "popup.html" }
+}
