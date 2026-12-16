@@ -158,28 +158,40 @@ def make_topology(rnd, kasalar):
         sid = str(2500000 + si * 1111)
         uyeler = by_alt.get(alt, [])
         cx, cy = (si % 4) * 1400, (si // 4) * 1100
-        ids = []
+        ids, pos, yon, parent_of, cocuk = [], [], [], [], []
+        # (Arayüz kasa-kasa linkini yalnız a <= b sırasında çizer; uçlar sıralı yazılır.)
+        # Ağaç düzeni: merkez (hub) kasadan dallar çıkar; her kasa ebeveyninin
+        # yönünde ±40° sapmayla 110-150 birim uzağa konur (NMS haritasına benzer).
+        n_kok = 6
         for j, (i, k) in enumerate(uyeler):
+            if j == 0:
+                p, x, y, a = -1, float(cx), float(cy), 0.0
+            else:
+                adaylar = [q for q in range(j) if cocuk[q] < (n_kok if q == 0 else 3)]
+                p = adaylar[-1] if (adaylar and rnd.random() < 0.3) else rnd.choice(adaylar[-12:] or [0])
+                if p == 0:
+                    a = 2 * math.pi * cocuk[0] / n_kok + rnd.uniform(-0.2, 0.2)
+                else:
+                    a = yon[p] + rnd.uniform(-0.7, 0.7)
+                d = rnd.uniform(95, 130)
+                x, y = pos[p][0] + d * math.cos(a), pos[p][1] + d * math.sin(a)
+                cocuk[p] += 1
             nid = str(1000000 + i * 13)
-            ang = j * 2.39996
-            r = 40 + 26 * (j ** 0.5)
-            nodes[nid] = [k['ad'], str(167770000 + i), '15-%d' % (1000 + i),
-                          int(cx + r * math.cos(ang)), int(cy + r * math.sin(ang)),
-                          k['model'], sid]
-            ids.append(nid)
+            nodes[nid] = [k['ad'], str(167770000 + i), '15-%d' % (1000 + i), int(x), int(y), k['model'], sid]
+            ids.append(nid); pos.append((x, y)); yon.append(a); parent_of.append(p); cocuk.append(0)
         say = 0
-        # ağaç: her düğüm önceki düğümlerden birine bağlanır (+ birkaç halka linki)
         for j in range(1, len(ids)):
-            parent = ids[rnd.randint(max(0, j - 6), j - 1)]
             link_id += 1
             tip = rnd.choices(['', '313', '310', '312', '105'], weights=[88, 5, 3, 3, 1])[0]
-            links.append([str(link_id), ids[j], parent, tip])
+            links.append([str(link_id)] + sorted((ids[j], ids[parent_of[j]])) + [tip])
             say += 1
+            # halka/yedek link: yalnız yakın bir kasaya (uzun çapraz çizgi olmasın)
             if rnd.random() < 0.55:
-                other = ids[rnd.randint(0, j - 1)]
-                if other != parent:
+                yakin = [q for q in range(j) if q != parent_of[j]
+                         and math.hypot(pos[q][0] - pos[j][0], pos[q][1] - pos[j][1]) < 260]
+                if yakin:
                     link_id += 1
-                    links.append([str(link_id), ids[j], other, ''])
+                    links.append([str(link_id)] + sorted((ids[j], ids[rnd.choice(yakin)])) + [''])
                     say += 1
         dis = 0
         if ids:
@@ -266,6 +278,14 @@ IL_MERKEZ = {'ANTALYA': (36.900, 30.700), 'BURDUR': (37.720, 30.290), 'ISPARTA':
              'KONYA': (37.870, 32.480), 'KARAMAN': (37.180, 33.220), 'AFYONKARAHISAR': (38.760, 30.540)}
 
 
+KENTSEL = {'MURATPASA', 'KONYAALTI', 'KEPEZ', 'SELCUKLU', 'KARATAY', 'MERAM'}
+SAHIL = {('ANTALYA', x) for x in ('MURATPASA', 'KONYAALTI', 'ALANYA', 'MANAVGAT', 'SERIK', 'KAS', 'KEMER',
+                                  'KUMLUCA', 'FINIKE', 'DEMRE', 'GAZIPASA', 'AKSU')}
+# (Construction_Type, olası kule boyları) — arayüzün 3B sınıflandırmasının tanıdığı değerler
+YAPI_TIPLERI = [('Tower', (30, 36, 42, 48, 54)), ('Tower on Building', (9, 12, 15)), ('Building', (6, 9)),
+                ('On Ground', (4, 6)), ('Mobile', (12, 15, 18)), ('Lamp Pole', (10, 12, 15))]
+
+
 def _ascii(s):
     return (str(s or '').upper().replace('İ', 'I').replace('Ş', 'S').replace('Ğ', 'G')
             .replace('Ü', 'U').replace('Ö', 'O').replace('Ç', 'C').strip())
@@ -289,17 +309,21 @@ def make_demo_excel(rnd):
     rows = []
     for s in inp['stations']:
         il, ilce = s[c['il']], s[c['ilce']]
-        merk = ILCE_MERKEZ.get((_ascii(il), _ascii(ilce)))
-        yay = 0.06 if merk else 0.25
+        key = (_ascii(il), _ascii(ilce))
+        merk = ILCE_MERKEZ.get(key)
+        yay = (0.025 if key[1] in KENTSEL else 0.06) if merk else 0.25
         lat0, lon0 = merk or IL_MERKEZ.get(_ascii(il), (37.3, 31.0))
+        # sahil ilçelerinde saha denize düşmesin: yalnız kuzeye (iç kesime) dağıt
+        dlat = rnd.uniform(0.004, yay) if key in SAHIL else rnd.uniform(-yay, yay)
+        tip, boy = rnd.choices(YAPI_TIPLERI, weights=[50, 20, 10, 5, 5, 10])[0]
         rows.append({
             'Saha İsmi': s[c['saha']], 'İl': il, 'İlçe': ilce, 'Mahalle': s[c['mahalle']],
-            'Enlem': round(lat0 + rnd.uniform(-yay, yay), 5),
+            'Enlem': round(lat0 + dlat, 5),
             'Boylam': round(lon0 + rnd.uniform(-yay, yay) * 1.2, 5),
             'İşletme': 'AKDENIZ', 'Durum': 'Aktif',
-            'Construction_Type': rnd.choice(['Greenfield', 'Rooftop', 'Indoor', 'Mobile']),
-            'Site_Sector_Type': rnd.choice(['3 Sektör', '2 Sektör', 'Omni']),
-            'Tower_Height': rnd.choice([18, 24, 30, 36, 42, 48]),
+            'Construction_Type': tip,
+            'Site_Sector_Type': rnd.choice(['Outdoor', 'Outdoor', 'Indoor']),
+            'Tower_Height': rnd.choice(boy),
         })
     out_dir = os.path.join(ROOT, 'demo')
     os.makedirs(out_dir, exist_ok=True)

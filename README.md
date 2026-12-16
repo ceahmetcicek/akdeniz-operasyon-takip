@@ -14,6 +14,27 @@ screen for six provinces in southern Turkey (Antalya, Burdur, Isparta, Konya, Ka
 
 ---
 
+## Screenshots
+
+*All screenshots use the synthetic demo site list. The outage data is the real public announcements of that day.*
+
+**Active outages matched to sites** — planned and unplanned outages per site, with summary counters
+![Outage list](docs/screenshots/01-kesintiler.png)
+
+**Outage map** — affected neighbourhoods as polygons (red: active fault, orange: ongoing planned work, yellow: planned today)
+![Outage map](docs/screenshots/02-kesinti-haritasi.png)
+
+**3D site map (MapLibre GL)** — sites coloured by construction type, columns scaled by tower height
+![3D site map](docs/screenshots/03-3d-saha-haritasi.png)
+
+**RTN microwave topology** — regional equipment graph drawn on canvas, with link types and alarm colours
+![RTN topology](docs/screenshots/04-rtn-topoloji.png)
+
+<table><tr>
+<td><b>Light theme</b><br><img src="docs/screenshots/05-tema-gunduz.png" alt="Light theme"></td>
+<td><b>Appearance settings</b><br><img src="docs/screenshots/06-ayarlar-gorunum.png" alt="Appearance settings"></td>
+</tr></table>
+
 ## What it does
 
 | Area | What the operator gets |
